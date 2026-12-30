@@ -25,6 +25,13 @@
     account: "微信",
     weekOffset: 0,
     monthOffset: 0,
+    homeScope: "year",
+    homeYear: new Date().getFullYear(),
+    queryText: "",
+    queryType: "all",
+    queryFrom: "",
+    queryTo: "",
+    queryLimit: 20,
     pendingDelete: null,
     editingId: null,
     realtimeReady: false
@@ -40,6 +47,10 @@
   function money(n) {
     var v = Number(n) || 0;
     return v.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function chartMoney(n) {
+    var v = Number(n) || 0;
+    return (Math.round(v * 100) / 100).toFixed(2).replace(/\.?0+$/, "") || "0";
   }
   function todayStr(d) {
     var x = d || new Date();
@@ -110,51 +121,106 @@
 
   function renderHome() {
     var now = new Date();
-    var ym = now.getFullYear() + "-" + String(now.getMonth()+1).padStart(2,"0");
-    var monthRows = state.records.filter(function (r) { return String(r.occurred_on).slice(0,7) === ym; });
-    var inc = sum(monthRows, "income"), exp = sum(monthRows, "expense");
-    $("homeBalanceLabel").textContent = now.getMonth()+1 + "月结余";
-    $("homeMonthPill").textContent = now.getMonth()+1 + "月";
+    var isYear = state.homeScope === "year";
+    var scopeRows = state.records.filter(function (r) {
+      var d = String(r.occurred_on || "");
+      return isYear ? d.slice(0, 4) === String(state.homeYear) : true;
+    });
+    var scopeName = isYear ? state.homeYear + "年" : "全部";
+
+    document.querySelectorAll(".scope-switch button").forEach(function (b) {
+      var on = b.dataset.scope === state.homeScope;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    $("homeYearNav").style.display = isYear ? "" : "none";
+    $("homeYearLabel").textContent = scopeName;
+    $("homeBalanceLabel").textContent = scopeName + "结余";
+    $("homeMonthPill").textContent = scopeName;
+
+    var inc = sum(scopeRows, "income"), exp = sum(scopeRows, "expense");
     $("homeBalance").innerHTML = '<span class="currency">¥</span>' + money(inc - exp);
-    $("homeBalanceSub").textContent = "本月共 " + monthRows.length + " 笔记录";
+    $("homeBalanceSub").textContent = scopeName + "共 " + scopeRows.length + " 笔记录";
     $("homeIncome").textContent = "+¥" + money(inc);
     $("homeExpense").textContent = "−¥" + money(exp);
 
-    // 近 7 日双色细柱
-    var trend = [];
-    for (var i = 6; i >= 0; i--) {
-      var day = addDays(now, -i), key = dateKey(day);
-      var dr = state.records.filter(function (r) { return r.occurred_on === key; });
-      trend.push({ di: sum(dr,"income"), de: sum(dr,"expense") });
+    // 趋势：年数据看 12 个月，总数据看各年份
+    var bars = [], trendLabel = "";
+    if (isYear) {
+      for (var m = 0; m < 12; m++) {
+        var prefix = state.homeYear + "-" + String(m + 1).padStart(2, "0");
+        var mr = scopeRows.filter(function (r) { return String(r.occurred_on).slice(0, 7) === prefix; });
+        bars.push({ di: sum(mr, "income"), de: sum(mr, "expense"), label: (m + 1) + "月" });
+      }
+      trendLabel = state.homeYear + "年按月收支";
+    } else {
+      var yearMap = {};
+      scopeRows.forEach(function (r) {
+        var y = String(r.occurred_on || "").slice(0, 4) || "未知";
+        if (!yearMap[y]) yearMap[y] = [];
+        yearMap[y].push(r);
+      });
+      bars = Object.keys(yearMap).sort().map(function (y) {
+        return { di: sum(yearMap[y], "income"), de: sum(yearMap[y], "expense"), label: y + "年" };
+      });
+      trendLabel = "按年收支";
     }
-    var max = Math.max(1, Math.max.apply(null, trend.map(function (t) { return Math.max(t.di, t.de); })));
-    $("homeTrend").innerHTML = trend.map(function (t) {
-      return '<span class="bar"><i class="bi" style="height:' + Math.max(2, Math.round(t.di/max*16)) + 'px"></i>' +
+    var max = Math.max(1, Math.max.apply(null, bars.map(function (t) { return Math.max(t.di, t.de); })));
+    $("homeTrend").innerHTML = bars.length ? bars.map(function (t) {
+      return '<span class="bar" title="' + escapeHtml(t.label) + '"><i class="bi" style="height:' + Math.max(2, Math.round(t.di/max*16)) + 'px"></i>' +
              '<i class="bo" style="height:' + Math.max(2, Math.round(t.de/max*16)) + 'px"></i></span>';
-    }).join("");
+    }).join("") : '<span class="bar"><i class="bo" style="height:2px"></i></span>';
+    $("homeTrendLabel").textContent = bars.length ? trendLabel : "";
 
-    // 按日期分组流水
-    var groups = {}, order = [];
-    state.records.slice().sort(function (a, b) {
+    // 查询：在当前统计范围内按关键词、类型、日期区间筛选
+    var q = state.queryText.trim().toLowerCase();
+    var hasQuery = !!q || state.queryType !== "all" || !!state.queryFrom || !!state.queryTo;
+    var filtered = scopeRows.filter(function (r) {
+      if (state.queryType !== "all" && r.entry_type !== state.queryType) return false;
+      var d = String(r.occurred_on || "");
+      if (state.queryFrom && d < state.queryFrom) return false;
+      if (state.queryTo && d > state.queryTo) return false;
+      if (q) {
+        var hay = [r.purpose, r.category, r.account, r.note, r.amount, d].join(" ").toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
+      }
+      return true;
+    }).sort(function (a, b) {
       var ka = String(a.occurred_on) + " " + String(a.occurred_time || "");
       var kb = String(b.occurred_on) + " " + String(b.occurred_time || "");
       return kb.localeCompare(ka);
-    }).forEach(function (r) {
+    });
+
+    $("queryClearBtn").classList.toggle("show", !!q);
+    $("homeListTitle").textContent = hasQuery ? "查询结果" : "最近记录";
+    $("homeRecordCount").textContent = filtered.length + " 笔";
+    $("homeQuerySummary").textContent = hasQuery
+      ? "命中收入 ¥" + money(sum(filtered, "income")) + " · 支出 ¥" + money(sum(filtered, "expense"))
+      : "";
+
+    var shown = hasQuery ? filtered.slice(0, state.queryLimit) : filtered;
+    var groups = {}, order = [];
+    shown.forEach(function (r) {
       var k = r.occurred_on;
       if (!groups[k]) { groups[k] = []; order.push(k); }
       groups[k].push(r);
     });
-    $("homeRecordCount").textContent = state.records.length + " 笔";
+    if (!hasQuery) order = order.slice(0, 8);
+    $("homeMoreBtn").style.display = (hasQuery && filtered.length > state.queryLimit) ? "block" : "none";
+
     if (!order.length) {
-      $("homeRecords").innerHTML = '<div class="empty">还没有记录。<br>点下方「记一笔」，一句话就能入账。</div>';
+      $("homeRecords").innerHTML = hasQuery
+        ? '<div class="empty">没有符合条件的记录。<br>试试调整关键词或日期范围。</div>'
+        : '<div class="empty">' + scopeName + '还没有记录。<br>点「记账」，一句话就能入账。</div>';
       return;
     }
-    $("homeRecords").innerHTML = order.slice(0, 8).map(function (k) {
+    $("homeRecords").innerHTML = order.map(function (k) {
       var list = groups[k], d = parseDate(k);
       var dayExp = sum(list, "expense"), dayInc = sum(list, "income");
       var dayLabel = k === dateKey(now) ? "今天" : (k === dateKey(addDays(now,-1)) ? "昨天" : (d.getMonth()+1) + "月" + d.getDate() + "日");
+      var dateTail = k.slice(0, 4) === String(now.getFullYear()) ? k.slice(5) : k;
       var subtotal = "支出 ¥" + money(dayExp) + (dayInc ? " · 收入 ¥" + money(dayInc) : "");
-      return '<div class="day-group"><div class="day-head"><span>' + dayLabel + ' · ' + k.slice(5) + '</span><span class="num">' + subtotal + '</span></div>' +
+      return '<div class="day-group"><div class="day-head"><span>' + dayLabel + ' · ' + dateTail + '</span><span class="num">' + subtotal + '</span></div>' +
         list.map(function (r) {
           var sign = r.entry_type === "income" ? "+" : "−";
           return '<button class="record-row" type="button" data-id="' + r.id + '">' +
@@ -477,7 +543,7 @@
     var cats = state.entryType === "expense" ? EXPENSE_CATS : INCOME_CATS;
     if (cats.indexOf(state.category) < 0) state.category = cats[0];
     $("amountLabel").textContent = state.entryType === "expense" ? "支出金额" : "收入金额";
-    document.querySelectorAll(".segment button").forEach(function (b) {
+    document.querySelectorAll("#view-add .segment button").forEach(function (b) {
       var on = b.dataset.type === state.entryType;
       b.classList.toggle("active", on);
       b.setAttribute("aria-selected", on ? "true" : "false");
@@ -488,6 +554,17 @@
     }).join("");
     $("accountRow").innerHTML = ACCOUNTS.map(function (a) {
       return '<button class="chip' + (a === state.account ? " active" : "") + '" type="button" data-account="' + a + '">' + a + '</button>';
+    }).join("");
+  }
+
+  function renderChart(el, items, labels) {
+    var max = Math.max(1, Math.max.apply(null, items.map(function (x) { return Math.max(x.inc, x.exp); })));
+    $(el).innerHTML = items.map(function (x, idx) {
+      var bars = "";
+      if (x.inc > 0) bars += '<span class="bar-item bi" style="height:' + Math.round(x.inc/max*100) + '%"><span class="bar-val num">' + chartMoney(x.inc) + '</span></span>';
+      if (x.exp > 0) bars += '<span class="bar-item bo" style="height:' + Math.round(x.exp/max*100) + '%"><span class="bar-val num">' + chartMoney(x.exp) + '</span></span>';
+      return '<div class="chart-col"><div class="chart-bars">' + bars + '</div>' +
+        '<span class="chart-label">' + labels[idx] + '</span></div>';
     }).join("");
   }
 
@@ -506,13 +583,7 @@
     $("weekExpense").textContent = "−¥" + money(exp);
     $("weekBalance").textContent = "¥" + money(inc - exp);
     $("weekDailyNote").textContent = "日均支出 ¥" + money(exp / 7);
-    var max = Math.max(1, Math.max.apply(null, days.map(function (x){return Math.max(x.inc,x.exp);})));
-    $("weekChart").innerHTML = days.map(function (x, idx) {
-      return '<div class="chart-col"><div class="chart-bars">' +
-        (x.inc > 0 ? '<i class="bi" style="height:' + Math.round(x.inc/max*100) + '%"></i>' : '') +
-        (x.exp > 0 ? '<i class="bo" style="height:' + Math.round(x.exp/max*100) + '%"></i>' : '') + '</div>' +
-        '<span class="chart-label">' + "一二三四五六日"[idx] + '</span></div>';
-    }).join("");
+    renderChart("weekChart", days, ["一","二","三","四","五","六","日"]);
     var weekRows = state.records.filter(function (r) {
       return r.occurred_on >= dateKey(start) && r.occurred_on <= dateKey(addDays(start,6));
     });
@@ -536,14 +607,9 @@
       var idx = Math.min(4, Math.floor((parseDate(r.occurred_on).getDate() - 1) / 7));
       buckets[idx].push(r);
     });
-    var max = Math.max(1, Math.max.apply(null, buckets.map(function (b){return Math.max(sum(b,"income"), sum(b,"expense"));})));
-    $("monthChart").innerHTML = buckets.map(function (b, i) {
-      var bi = sum(b,"income"), bo = sum(b,"expense");
-      return '<div class="chart-col"><div class="chart-bars">' +
-        (bi > 0 ? '<i class="bi" style="height:' + Math.round(bi/max*100) + '%"></i>' : '') +
-        (bo > 0 ? '<i class="bo" style="height:' + Math.round(bo/max*100) + '%"></i>' : '') + '</div>' +
-        '<span class="chart-label">第' + (i+1) + '周</span></div>';
-    }).join("");
+    renderChart("monthChart", buckets.map(function (b) {
+      return { inc: sum(b, "income"), exp: sum(b, "expense") };
+    }), ["第1周","第2周","第3周","第4周","第5周"]);
     renderRank("monthRank", byCategory(rows, "expense"), exp, "out");
   }
 
@@ -575,6 +641,25 @@
     } catch (_e) {
       try { location.hash = name; } catch (__e) {}
     }
+  }
+
+  var HOME_SCOPE_KEY = "cloudledger_home_scope";
+  var HOME_YEAR_KEY = "cloudledger_home_year";
+
+  function rememberHome() {
+    try {
+      sessionStorage.setItem(HOME_SCOPE_KEY, state.homeScope);
+      sessionStorage.setItem(HOME_YEAR_KEY, String(state.homeYear));
+    } catch (_e) {}
+  }
+
+  function restoreHome() {
+    try {
+      var s = sessionStorage.getItem(HOME_SCOPE_KEY);
+      if (s === "year" || s === "all") state.homeScope = s;
+      var y = Number(sessionStorage.getItem(HOME_YEAR_KEY));
+      if (y >= 2000 && y <= 2100) state.homeYear = y;
+    } catch (_e) {}
   }
 
   function readView() {
@@ -891,7 +976,7 @@
     $("annotated").classList.remove("show");
     setAnalyzeStatus("");
   });
-  document.querySelectorAll(".segment button").forEach(function (b) {
+  document.querySelectorAll("#view-add .segment button").forEach(function (b) {
     b.addEventListener("click", function () {
       state.entryType = b.dataset.type;
       setAnalyzeStatus("");
@@ -917,6 +1002,46 @@
     if (/^[0-9.]$/.test(e.key) || e.key === "Backspace" || e.key === "Delete") return;
     if (e.key === "Enter") { e.preventDefault(); saveRecord(); }
   });
+
+  document.querySelectorAll(".scope-switch button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      state.homeScope = b.dataset.scope;
+      state.queryLimit = 20;
+      rememberHome();
+      renderHome();
+    });
+  });
+  $("homeYearPrev").addEventListener("click", function () { state.homeYear--; state.queryLimit = 20; rememberHome(); renderHome(); });
+  $("homeYearNext").addEventListener("click", function () { state.homeYear++; state.queryLimit = 20; rememberHome(); renderHome(); });
+  $("queryText").addEventListener("input", function () {
+    state.queryText = $("queryText").value;
+    state.queryLimit = 20;
+    renderHome();
+  });
+  $("queryClearBtn").addEventListener("click", function () {
+    $("queryText").value = "";
+    state.queryText = "";
+    state.queryLimit = 20;
+    renderHome();
+    $("queryText").focus();
+  });
+  $("queryTypeRow").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-qtype]");
+    if (!b) return;
+    state.queryType = b.dataset.qtype;
+    document.querySelectorAll("#queryTypeRow .chip").forEach(function (c) { c.classList.toggle("active", c === b); });
+    state.queryLimit = 20;
+    renderHome();
+  });
+  $("queryFilterBtn").addEventListener("click", function () {
+    var open = $("queryRange").style.display === "none";
+    $("queryRange").style.display = open ? "" : "none";
+    $("queryFilterBtn").classList.toggle("active", open);
+    $("queryFilterBtn").setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  $("queryFrom").addEventListener("change", function () { state.queryFrom = $("queryFrom").value; state.queryLimit = 20; renderHome(); });
+  $("queryTo").addEventListener("change", function () { state.queryTo = $("queryTo").value; state.queryLimit = 20; renderHome(); });
+  $("homeMoreBtn").addEventListener("click", function () { state.queryLimit += 20; renderHome(); });
 
   $("weekPrev").addEventListener("click", function () { state.weekOffset--; renderWeek(); });
   $("weekNext").addEventListener("click", function () { state.weekOffset++; renderWeek(); });
@@ -970,6 +1095,7 @@
 
   $("dateInput").value = todayStr();
   $("timeInput").value = nowTime();
+  restoreHome();
   renderAdd();
   renderAuthButton();
   switchView(readView());

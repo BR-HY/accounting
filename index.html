@@ -31,6 +31,7 @@
   <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M10.5 18h3"/></symbol>
   <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="13" rx="2.5"/><path d="M3.5 9.5h17M16 14h2"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="m11 3 1.8 4.9L17.7 9.7l-4.9 1.8L11 16.4l-1.8-4.9L4.3 9.7l4.9-1.8L11 3Z"/><path d="m18.5 15.5.6 1.9 1.9.6-1.9.6-.6 1.9-.6-1.9-1.9-.6 1.9-.6.6-1.9Z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 4.5 4.5"/></symbol>
 </svg>
 
 <div class="phone">
@@ -46,13 +47,22 @@
     <main class="viewport" id="viewport">
       <!-- 数据总览 -->
       <section class="view" id="view-home" aria-label="数据总览">
+        <div class="scope-switch" role="tablist" aria-label="统计范围">
+          <button type="button" data-scope="year" class="active" role="tab" aria-selected="true">年数据</button>
+          <button type="button" data-scope="all" role="tab" aria-selected="false">总数据</button>
+        </div>
+        <div class="period-nav year-nav" id="homeYearNav">
+          <button class="period-btn" id="homeYearPrev" type="button" aria-label="上一年"><svg><use href="#i-chev-l"/></svg></button>
+          <span class="period-label num" id="homeYearLabel">2026年</span>
+          <button class="period-btn" id="homeYearNext" type="button" aria-label="下一年"><svg><use href="#i-chev-r"/></svg></button>
+        </div>
         <div class="balance-card">
           <div class="balance-head">
-            <span class="eyebrow" id="homeBalanceLabel">本月结余</span>
-            <span class="month-pill num" id="homeMonthPill">12月</span>
+            <span class="eyebrow" id="homeBalanceLabel">2026年结余</span>
+            <span class="month-pill num" id="homeMonthPill">2026年</span>
           </div>
           <div class="balance-amount num" id="homeBalance">¥0.00</div>
-          <div class="balance-sub" id="homeBalanceSub">本月共 0 笔记录</div>
+          <div class="balance-sub" id="homeBalanceSub">共 0 笔记录</div>
           <div class="balance-split">
             <div class="split-item in">
               <div class="label">收入</div>
@@ -64,14 +74,37 @@
             </div>
           </div>
           <div class="mini-trend" id="homeTrend"></div>
-          <div class="mini-trend-label"><span>近 7 日收支</span></div>
+          <div class="mini-trend-label"><span id="homeTrendLabel">按月走势</span></div>
+        </div>
+
+        <div class="query-card">
+          <div class="query-head">
+            <span class="section-title">查询记录</span>
+            <button class="query-toggle" id="queryFilterBtn" type="button" aria-expanded="false">日期筛选</button>
+          </div>
+          <label class="query-search">
+            <svg><use href="#i-search"/></svg>
+            <input id="queryText" type="search" placeholder="搜用途、分类、账户、金额或备注" autocomplete="off">
+            <button class="query-clear" id="queryClearBtn" type="button" aria-label="清空查询">×</button>
+          </label>
+          <div class="query-chips" id="queryTypeRow">
+            <button class="chip active" type="button" data-qtype="all">全部</button>
+            <button class="chip" type="button" data-qtype="expense">支出</button>
+            <button class="chip" type="button" data-qtype="income">收入</button>
+          </div>
+          <div class="query-range" id="queryRange" style="display:none">
+            <label class="field"><span>开始日期</span><input type="date" id="queryFrom"></label>
+            <label class="field"><span>结束日期</span><input type="date" id="queryTo"></label>
+          </div>
         </div>
 
         <div class="section-row">
-          <span class="section-title">最近记录</span>
-          <span class="section-note" id="homeRecordCount">0 笔</span>
+          <span class="section-title" id="homeListTitle">最近记录</span>
+          <span class="section-note num" id="homeRecordCount">0 笔</span>
         </div>
+        <div class="query-summary num" id="homeQuerySummary"></div>
         <div id="homeRecords"></div>
+        <button class="more-btn" id="homeMoreBtn" type="button" style="display:none">显示更多</button>
       </section>
 
       <!-- 首页：记账 -->
@@ -149,6 +182,7 @@
         <div class="panel">
           <div class="panel-head"><span class="panel-title">每日收支</span><span class="panel-note" id="weekDailyNote">日均支出 ¥0.00</span></div>
           <div class="chart" id="weekChart"></div>
+          <div class="chart-legend"><span><i class="bi"></i>收入</span><span><i class="bo"></i>支出</span><span class="unit">单位：元</span></div>
         </div>
         <div class="panel">
           <div class="panel-head"><span class="panel-title">支出分类</span><span class="panel-note">按金额</span></div>
@@ -171,6 +205,7 @@
         <div class="panel">
           <div class="panel-head"><span class="panel-title">按周走势</span><span class="panel-note" id="monthWeekNote">共 0 笔</span></div>
           <div class="chart" id="monthChart"></div>
+          <div class="chart-legend"><span><i class="bi"></i>收入</span><span><i class="bo"></i>支出</span><span class="unit">单位：元</span></div>
         </div>
         <div class="panel">
           <div class="panel-head"><span class="panel-title">支出排行</span><span class="panel-note">按金额</span></div>
