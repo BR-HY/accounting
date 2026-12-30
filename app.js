@@ -33,6 +33,7 @@
     queryTo: "",
     queryLimit: 20,
     pendingDelete: null,
+    lastAuto: null,
     editingId: null,
     realtimeReady: false
   };
@@ -366,7 +367,69 @@
       timeText: timeText
     };
   }
+  var RULE_KEY = "cloudledger_category_rules";
+  var ruleMem = null;
+  var RULE_STOPWORDS = [
+    "今天","昨天","昨日","前天","明天","上周","这周","本周",
+    "上午","中午","下午","晚上","早上","凌晨",
+    "花了","用了","支出","付了","支付","买了","消费","交了","收入","赚了","收到","报销","退款","转入","转出",
+    "一共","总共","块钱","人民币","未命名记录"
+  ];
+
+  function loadCategoryRules() {
+    if (ruleMem) return ruleMem;
+    try {
+      var arr = JSON.parse(localStorage.getItem(RULE_KEY) || "[]");
+      ruleMem = Array.isArray(arr) ? arr : [];
+    } catch (_e) { ruleMem = []; }
+    return ruleMem;
+  }
+  function saveCategoryRules(rules) {
+    ruleMem = rules;
+    try { localStorage.setItem(RULE_KEY, JSON.stringify(rules)); } catch (_e) {}
+  }
+  function extractRuleKeywords(rawText, purpose) {
+    var text = String(rawText || "");
+    var out = [];
+    function push(w) {
+      w = String(w || "").trim();
+      if (w.length < 2 || w.length > 14) return;
+      if (RULE_STOPWORDS.indexOf(w) >= 0) return;
+      if (/^\d+(?:\.\d+)?$/.test(w)) return;
+      if (out.indexOf(w) < 0) out.push(w);
+    }
+    push(String(purpose || "").replace(/^(买了|买|吃了|吃|喝了|喝|点了|充了|交了|花了|付了|支付)/, "").trim());
+    CATEGORY_KEYWORDS.forEach(function (item) {
+      item.words.forEach(function (w) {
+        if (w.length >= 2 && text.indexOf(w) >= 0) push(w);
+      });
+    });
+    return out;
+  }
+  function learnCategoryRule(autoInfo, chosenCategory) {
+    if (!autoInfo || !chosenCategory || autoInfo.category === chosenCategory) return null;
+    var kw = extractRuleKeywords(autoInfo.rawText, autoInfo.purpose)[0];
+    if (!kw) return null;
+    var rules = loadCategoryRules();
+    var existing = rules.find(function (r) { return r.keyword === kw; });
+    if (existing) {
+      existing.category = chosenCategory;
+      existing.updatedAt = Date.now();
+    } else {
+      rules.push({ keyword: kw, category: chosenCategory, updatedAt: Date.now() });
+    }
+    saveCategoryRules(rules);
+    renderRuleCount();
+    return { keyword: kw, category: chosenCategory };
+  }
+
   function inferCategory(text, type) {
+    var rules = loadCategoryRules().slice().sort(function (a, b) {
+      return String(b.keyword || "").length - String(a.keyword || "").length || (b.updatedAt || 0) - (a.updatedAt || 0);
+    });
+    for (var r = 0; r < rules.length; r += 1) {
+      if (rules[r].keyword && text.indexOf(rules[r].keyword) >= 0) return rules[r].category;
+    }
     if (type === "income" && text.indexOf("工资") >= 0) return "工资";
     if (type === "income" && /(报销|退款|返现)/.test(text)) return "报销";
     for (var index = 0; index < CATEGORY_KEYWORDS.length; index += 1) {
@@ -510,6 +573,13 @@
       cursor = s.end;
     });
     if (cursor < rawText.length) html += '<span class="ann-text">' + escapeHtml(rawText.slice(cursor)) + '</span>';
+    var catIcon = CAT_ICON[parsed.category] || "i-tag";
+    var amountText = parsed.amount != null ? "¥" + money(parsed.amount) : "未识别";
+    html += '<div class="ann-fields">' +
+      '<span class="ann-field category"><svg><use href="#' + catIcon + '"/></svg><span class="k">分类</span><span class="v">' + escapeHtml(parsed.category) + '</span></span>' +
+      '<span class="ann-field purpose"><span class="k">用途</span><span class="v">' + escapeHtml(parsed.purpose || "未命名") + '</span></span>' +
+      '<span class="ann-field amount' + (parsed.type === "income" ? " income" : "") + '"><span class="k">金额</span><span class="v num">' + amountText + '</span></span>' +
+      '</div>';
     el.innerHTML = html;
     el.classList.add("show");
   }
@@ -522,6 +592,7 @@
       return;
     }
     var parsed = parseNaturalLanguageEntry(rawText);
+    state.lastAuto = { rawText: rawText, category: parsed.category, purpose: parsed.purpose };
     state.entryType = parsed.type;
     $("amountInput").value = parsed.amount != null ? parsed.amount : "";
     $("dateInput").value = parsed.date;
@@ -620,6 +691,25 @@
       return '<div class="rank-row"><span class="rank-name">' + escapeHtml(x.name) + '</span>' +
         '<span class="rank-track"><span class="rank-fill ' + kind + '" style="display:block;width:' + Math.max(3,pct) + '%"></span></span>' +
         '<span class="rank-val num">¥' + money(x.value) + '</span></div>';
+    }).join("");
+  }
+
+  function renderRuleCount() {
+    $("ruleCount").textContent = loadCategoryRules().length;
+    if ($("ruleMask").classList.contains("show")) renderRuleList();
+  }
+  function renderRuleList() {
+    var rules = loadCategoryRules().slice().sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+    if (!rules.length) {
+      $("ruleList").innerHTML = '<div class="rule-empty">还没有记住规则。<br>自动识别后手动改分类并保存，就会记下来。</div>';
+      $("ruleClearBtn").style.display = "none";
+      return;
+    }
+    $("ruleClearBtn").style.display = "";
+    $("ruleList").innerHTML = rules.map(function (r) {
+      return '<div class="rule-item"><span class="rule-kw">' + escapeHtml(r.keyword) + '</span>' +
+        '<span class="rule-arrow">→</span><span class="rule-cat">' + escapeHtml(r.category) + '</span>' +
+        '<button class="rule-del" type="button" data-kw="' + escapeHtml(r.keyword) + '" aria-label="删除规则">×</button></div>';
     }).join("");
   }
 
@@ -856,6 +946,7 @@
     $("quickInput").value = "";
     $("annotated").classList.remove("show");
     setAnalyzeStatus("");
+    state.lastAuto = null;
     $("amountInput").value = record.amount;
     $("dateInput").value = record.occurred_on || todayStr();
     $("timeInput").value = record.occurred_time || nowTime();
@@ -868,6 +959,7 @@
   }
   function clearEdit() {
     state.editingId = null;
+    state.lastAuto = null;
     renderEditState();
   }
 
@@ -901,6 +993,7 @@
         payload.id = "local-" + Date.now();
         state.records.unshift(payload);
       }
+      var learned = !editingId ? learnCategoryRule(state.lastAuto, state.category) : null;
       $("quickInput").value = "";
       $("amountInput").value = "";
       $("purposeInput").value = "";
@@ -910,7 +1003,9 @@
       $("annotated").classList.remove("show");
       setAnalyzeStatus("");
       clearEdit();
-      toast((editingId ? "已修改 " : "已记下 ") + (state.entryType === "income" ? "+" : "−") + "¥" + money(payload.amount));
+      var savedMsg = (editingId ? "已修改 " : "已记下 ") + (state.entryType === "income" ? "+" : "−") + "¥" + money(payload.amount);
+      if (learned) savedMsg += " · 记住「" + learned.keyword + "」→" + learned.category;
+      toast(savedMsg);
       await loadRecords();
     } catch (err) {
       toast("保存失败：" + (err && err.message ? err.message : "请重试"));
@@ -1088,6 +1183,26 @@
     } catch (err) { toast("删除失败，请重试"); }
   });
 
+  $("ruleManageBtn").addEventListener("click", function () {
+    $("toast").classList.remove("show");
+    renderRuleList();
+    $("ruleMask").classList.add("show");
+  });
+  $("ruleCloseBtn").addEventListener("click", function () { $("ruleMask").classList.remove("show"); });
+  $("ruleMask").addEventListener("click", function (e) { if (e.target === $("ruleMask")) $("ruleCloseBtn").click(); });
+  $("ruleClearBtn").addEventListener("click", function () {
+    saveCategoryRules([]);
+    renderRuleCount();
+    toast("已清空分类规则");
+  });
+  $("ruleList").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-kw]");
+    if (!b) return;
+    saveCategoryRules(loadCategoryRules().filter(function (r) { return r.keyword !== b.dataset.kw; }));
+    renderRuleCount();
+    toast("已删除规则");
+  });
+
   window.addEventListener("hashchange", function () {
     var hash = (location.hash || "").replace(/^#/, "");
     if (VIEW_NAMES.indexOf(hash) >= 0 && hash !== state.view) switchView(hash);
@@ -1096,6 +1211,7 @@
   $("dateInput").value = todayStr();
   $("timeInput").value = nowTime();
   restoreHome();
+  renderRuleCount();
   renderAdd();
   renderAuthButton();
   switchView(readView());

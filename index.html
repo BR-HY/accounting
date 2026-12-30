@@ -162,7 +162,10 @@
         <label class="form-label" for="noteInput">备注（可选）</label>
         <input class="note-field" id="noteInput" type="text" placeholder="补充一句" maxlength="80">
 
-        <span class="form-label">分类</span>
+        <div class="label-row">
+          <span class="form-label">分类</span>
+          <button class="rule-link" id="ruleManageBtn" type="button">分类规则 <span class="num" id="ruleCount">0</span></button>
+        </div>
         <div class="cat-grid" id="catGrid"></div>
         <div style="height:var(--space-4)"></div>
       </section>
@@ -265,6 +268,17 @@
             <button class="btn-quiet" id="authCloseBtn" type="button">关闭</button>
             <button class="btn-danger" id="authLogoutBtn" type="button">退出登录</button>
           </div>
+        </div>
+      </div>
+    </div>
+    <div class="sheet-mask" id="ruleMask">
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="分类规则">
+        <div class="sheet-title">已记住的分类规则</div>
+        <div class="sheet-desc">自动识别后手动改分类并保存，就会记住同类消费的归类。规则保存在本机。</div>
+        <div class="rule-list" id="ruleList"></div>
+        <div class="sheet-actions">
+          <button class="btn-quiet" id="ruleCloseBtn" type="button">关闭</button>
+          <button class="btn-danger" id="ruleClearBtn" type="button">清空规则</button>
         </div>
       </div>
     </div>

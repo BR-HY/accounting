@@ -417,6 +417,27 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .ann-amount { color: var(--expense); }
 .ann-amount.income { color: var(--income); }
 .ann-category { color: #8a5a1a; }
+.ann-fields {
+  display: flex; flex-wrap: wrap; gap: 6px; line-height: 1.2;
+  margin-top: 6px; padding-top: 9px;
+  border-top: 1px dashed var(--line);
+}
+.ann-field {
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 26px; padding: 3px 9px; border-radius: 999px;
+  font-size: 11px; border: 1px solid var(--line);
+  background: var(--paper-quiet);
+}
+.ann-field svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.ann-field .k { color: var(--muted); font-weight: 500; }
+.ann-field .v { font-weight: 700; }
+.ann-field.category { color: #8a5a1a; background: #fdf6e9; border-color: #ecd4a8; }
+.ann-field.category .k { color: #8a5a1a; }
+.ann-field.purpose { color: #6b4ba3; background: #f4effb; border-color: #ddd0f0; }
+.ann-field.purpose .k { color: #6b4ba3; }
+.ann-field.amount { color: var(--expense); background: var(--expense-wash); border-color: #f3d2ce; }
+.ann-field.amount.income { color: var(--income); background: var(--income-wash); border-color: #cde8d5; }
+.ann-field.amount .k { color: currentColor; }
 
 .analyze-status {
   display: none; margin-top: var(--space-2); padding: 9px 12px;
@@ -474,6 +495,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .form-label {
   display: block; font-size: 12px; font-weight: 600; color: var(--ink-2);
   margin: var(--space-5) 2px var(--space-3);
+}
+.label-row { display: flex; align-items: center; justify-content: space-between; }
+.label-row .form-label, .label-row .rule-link { margin-bottom: var(--space-3); }
+.rule-link {
+  min-height: 30px; padding: 0 10px; border-radius: 999px;
+  background: var(--accent-wash); color: var(--accent-ink);
+  font-size: 11px; font-weight: 600;
+}
+.rule-link .num {
+  display: inline-block; min-width: 16px; padding: 0 4px; margin-left: 2px;
+  border-radius: 999px; background: var(--accent-ink); color: #fff; font-size: 10px;
 }
 .cat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .cat {
@@ -618,6 +650,28 @@ button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focu
 .btn-quiet { background: var(--paper-quiet); color: var(--ink-2); border: 1px solid var(--line); }
 .btn-danger { background: var(--expense); color: #fff; }
 .btn-primary { background: var(--accent-ink); color: #fff; }
+.rule-list {
+  max-height: 46vh; overflow-y: auto; margin-top: var(--space-4);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.rule-item {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 44px; padding: 6px 10px;
+  border-radius: 12px; background: var(--paper-quiet);
+  border: 1px solid var(--line-soft);
+}
+.rule-kw { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rule-arrow { color: var(--muted); font-size: 12px; }
+.rule-cat {
+  font-size: 12px; font-weight: 650; color: var(--accent-ink);
+  background: var(--accent-wash); padding: 4px 9px; border-radius: 999px;
+  white-space: nowrap;
+}
+.rule-del {
+  width: 36px; height: 36px; flex: 0 0 auto; border-radius: 10px;
+  color: var(--expense); font-size: 18px; line-height: 1;
+}
+.rule-empty { text-align: center; padding: 24px 0; font-size: 12px; color: var(--muted); line-height: 1.7; }
 .toast {
   position: absolute; left: 50%; bottom: calc(var(--tab-h) + var(--quick-h) + 18px);
   transform: translateX(-50%) translateY(10px);
