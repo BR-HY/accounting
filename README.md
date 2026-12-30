@@ -8,21 +8,19 @@
 - Supabase Auth 邮箱密码登录/注册
 - Supabase Postgres 存储账本
 - Row Level Security 确保每个账号只能访问自己的数据
-- 首页、记账页、周报页、月报页四个独立页面
-- 一句话快速识别基础记账信息
-- CSV 导出、JSON 备份导入导出
+- 移动端优先的单页应用：记账 / 总览 / 周报 / 月报四个视图
+- 一句话速记自动识别金额、日期、分类与用途，并在原话上框选标注
+- 编辑、删除、CSV 导出、JSON 备份导入导出、手动刷新
+- Supabase Realtime 实时同步与跨标签页同步
 
 ## 目录
 
-- `index.html`：首页与登录入口
-- `ledger.html`：记账页
-- `weekly.html`：周报页
-- `monthly.html`：月报页
-- `styles.css`：样式
-- `app.js`：前端逻辑
+- `index.html`：主应用（右上角登录 / 账号与数据管理，底部四视图导航）
+- `ledger.html` / `weekly.html` / `monthly.html`：旧链接兼容跳转
+- `styles.css`：移动端设计系统样式
+- `app.js`：一句话识别、行内标注、账目管理与同步逻辑
 - `config.js`：你的 Supabase 配置（需要自己填写）
-- `config.example.js`：配置示例
-- `supabase/schema.sql`：账本表和 RLS 策略（当前会创建 `public.natural_ledger_records`）
+- `supabase/schema.sql`：账本表和 RLS 策略（创建 `public.natural_ledger_records`）
 
 ## 第一步：创建 Supabase 项目
 
@@ -64,16 +62,16 @@ window.APP_CONFIG = {
 
 ## 使用说明
 
-- 首页负责登录/注册和总览
-- 记账页负责新增、编辑、导入导出和管理账目
-- 周报页只看周视角
-- 月报页只看月视角
+- 右上角「登录」：邮箱登录/注册；登录后点账号按钮可刷新数据、导出 CSV、JSON 备份与导入、退出登录
+- 记账：输入一句话点「自动识别」，可手动微调后保存；点总览里的记录可编辑或删除
+- 总览：月结余、近 7 日收支趋势与按日流水
+- 周报 / 月报：按周、按月查看收支与分类排行
 
 ## 说明
 
 
 - 如果你之前已经建过旧表 `public.ledger_entries`，这版前端将不再读取它；新数据会写入 `public.natural_ledger_records`。
-- 没填 `config.js` 时，页面会提示你先完成配置
+- 未配置 `config.js` 或 Supabase SDK 加载失败时，记账与登录不可用，请先按上面步骤完成配置
 - 登录后，账本数据保存在 Supabase，不再存 localStorage
 - 同一账号在不同设备登录，会看到同一份账本
 - 这版已加入实时同步、跨标签页同步和“刷新数据”按钮；如果你是从旧版本升级，请重新执行一次 `supabase/schema.sql`，确保 Realtime 已对 `public.natural_ledger_records` 生效

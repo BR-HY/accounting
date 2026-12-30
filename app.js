@@ -1,34 +1,173 @@
 (function () {
-  const APP_NAME = "云朵账本";
-  const RECORDS_TABLE = "natural_ledger_records";
-  const RELOAD_EVENT_KEY = "cloud-ledger-reload-v1";
-  const SYNC_CHANNEL_NAME = "cloud-ledger-sync";
-  const LEDGER_SELECT_COLUMNS = "id, user_id, entry_type, amount, occurred_on, occurred_time, category, account, purpose, note, created_at, updated_at";
+  "use strict";
 
-  const CATEGORY_OPTIONS = [
-    "话费",
-    "餐饮",
-    "水果",
-    "买菜",
-    "零食",
-    "出行",
-    "外卖",
-    "奶茶",
-    "交通",
-    "购物",
-    "住房",
-    "日用",
-    "娱乐",
-    "医疗",
-    "学习",
-    "社交",
-    "工资",
-    "报销",
-    "理财",
-    "其他"
-  ];
+  var EXPENSE_CATS = ["餐饮","买菜","水果","外卖","奶茶","零食","交通","出行","购物","日用","住房","娱乐","医疗","学习","社交","话费","其他"];
+  var INCOME_CATS = ["工资","报销","理财","其他"];
+  var ACCOUNTS = ["微信","支付宝","银行卡","信用卡","现金"];
+  var CAT_ICON = {
+    "餐饮":"i-bowl","外卖":"i-bowl","零食":"i-bowl",
+    "买菜":"i-leaf","水果":"i-leaf",
+    "奶茶":"i-cup",
+    "交通":"i-car","出行":"i-car",
+    "购物":"i-bag","日用":"i-bag",
+    "住房":"i-house","娱乐":"i-music","医疗":"i-cross","学习":"i-book","社交":"i-people",
+    "话费":"i-phone","工资":"i-wallet","报销":"i-wallet","理财":"i-wallet","其他":"i-tag"
+  };
 
-  const CATEGORY_KEYWORDS = [
+  var state = {
+    view: "add",
+    records: [],
+    userId: null,
+    userEmail: null,
+    authMode: "login",
+    entryType: "expense",
+    category: "餐饮",
+    account: "微信",
+    weekOffset: 0,
+    monthOffset: 0,
+    pendingDelete: null,
+    editingId: null,
+    realtimeReady: false
+  };
+  var cfg = window.APP_CONFIG || {};
+  var sb = (window.supabase && cfg.supabaseUrl && cfg.supabaseAnonKey)
+    ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+        auth: { persistSession: true, autoRefreshToken: true }
+      })
+    : null;
+
+  function $(id) { return document.getElementById(id); }
+  function money(n) {
+    var v = Number(n) || 0;
+    return v.toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function todayStr(d) {
+    var x = d || new Date();
+    return x.getFullYear() + "-" + String(x.getMonth()+1).padStart(2,"0") + "-" + String(x.getDate()).padStart(2,"0");
+  }
+  function nowTime(d) {
+    var x = d || new Date();
+    return String(x.getHours()).padStart(2,"0") + ":" + String(x.getMinutes()).padStart(2,"0");
+  }
+  function parseDate(s) {
+    var p = String(s || "").split("-");
+    return new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+  }
+  function dateKey(d) {
+    return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+  }
+  function addDays(d, n) { var x = new Date(d); x.setDate(x.getDate() + n); return x; }
+  function startOfWeek(d) {
+    var x = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    var w = (x.getDay() + 6) % 7;
+    return addDays(x, -w);
+  }
+  function toast(msg) {
+    var t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(t._timer);
+    t._timer = setTimeout(function () { t.classList.remove("show"); }, 2000);
+  }
+
+  function fallbackRecords() {
+    var base = new Date();
+    var rows = [
+      [0,"expense",32.5,"08:15","餐饮","微信","早餐与咖啡"],
+      [0,"expense",18,"12:30","餐饮","微信","公司附近午餐"],
+      [1,"expense",46,"19:40","交通","支付宝","打车回家"],
+      [1,"expense",68.8,"18:20","买菜","微信","超市采购"],
+      [2,"expense",26,"15:10","奶茶","支付宝","下午茶"],
+      [2,"expense",89,"18:00","外卖","美团","晚餐外卖"],
+      [4,"income",1200,"11:00","报销","银行卡","差旅报销"],
+      [5,"expense",198,"19:00","社交","微信","朋友聚餐"],
+      [8,"expense",268,"16:20","学习","信用卡","买书与课程"],
+      [10,"expense",580,"09:00","住房","银行卡","水电燃气"],
+      [5,"income",9800,"09:00","工资","银行卡","当月工资"]
+    ];
+    return rows.map(function (r, i) {
+      var d = addDays(base, -r[0]);
+      return {
+        id: "demo-" + i, user_id: "demo", entry_type: r[1], amount: r[2],
+        occurred_on: dateKey(d), occurred_time: r[3], category: r[4],
+        account: r[5], purpose: r[6], note: ""
+      };
+    });
+  }
+
+  function sum(list, type) {
+    return list.reduce(function (acc, r) { return acc + (r.entry_type === type ? Number(r.amount) : 0); }, 0);
+  }
+  function byCategory(list, type) {
+    var map = {};
+    list.forEach(function (r) {
+      if (r.entry_type !== type) return;
+      map[r.category] = (map[r.category] || 0) + Number(r.amount);
+    });
+    return Object.keys(map).map(function (k) { return { name: k, value: map[k] }; })
+      .sort(function (a, b) { return b.value - a.value; });
+  }
+
+  function renderHome() {
+    var now = new Date();
+    var ym = now.getFullYear() + "-" + String(now.getMonth()+1).padStart(2,"0");
+    var monthRows = state.records.filter(function (r) { return String(r.occurred_on).slice(0,7) === ym; });
+    var inc = sum(monthRows, "income"), exp = sum(monthRows, "expense");
+    $("homeBalanceLabel").textContent = now.getMonth()+1 + "月结余";
+    $("homeMonthPill").textContent = now.getMonth()+1 + "月";
+    $("homeBalance").innerHTML = '<span class="currency">¥</span>' + money(inc - exp);
+    $("homeBalanceSub").textContent = "本月共 " + monthRows.length + " 笔记录";
+    $("homeIncome").textContent = "+¥" + money(inc);
+    $("homeExpense").textContent = "−¥" + money(exp);
+
+    // 近 7 日双色细柱
+    var trend = [];
+    for (var i = 6; i >= 0; i--) {
+      var day = addDays(now, -i), key = dateKey(day);
+      var dr = state.records.filter(function (r) { return r.occurred_on === key; });
+      trend.push({ di: sum(dr,"income"), de: sum(dr,"expense") });
+    }
+    var max = Math.max(1, Math.max.apply(null, trend.map(function (t) { return Math.max(t.di, t.de); })));
+    $("homeTrend").innerHTML = trend.map(function (t) {
+      return '<span class="bar"><i class="bi" style="height:' + Math.max(2, Math.round(t.di/max*16)) + 'px"></i>' +
+             '<i class="bo" style="height:' + Math.max(2, Math.round(t.de/max*16)) + 'px"></i></span>';
+    }).join("");
+
+    // 按日期分组流水
+    var groups = {}, order = [];
+    state.records.slice().sort(function (a, b) {
+      var ka = String(a.occurred_on) + " " + String(a.occurred_time || "");
+      var kb = String(b.occurred_on) + " " + String(b.occurred_time || "");
+      return kb.localeCompare(ka);
+    }).forEach(function (r) {
+      var k = r.occurred_on;
+      if (!groups[k]) { groups[k] = []; order.push(k); }
+      groups[k].push(r);
+    });
+    $("homeRecordCount").textContent = state.records.length + " 笔";
+    if (!order.length) {
+      $("homeRecords").innerHTML = '<div class="empty">还没有记录。<br>点下方「记一笔」，一句话就能入账。</div>';
+      return;
+    }
+    $("homeRecords").innerHTML = order.slice(0, 8).map(function (k) {
+      var list = groups[k], d = parseDate(k);
+      var dayExp = sum(list, "expense"), dayInc = sum(list, "income");
+      var dayLabel = k === dateKey(now) ? "今天" : (k === dateKey(addDays(now,-1)) ? "昨天" : (d.getMonth()+1) + "月" + d.getDate() + "日");
+      var subtotal = "支出 ¥" + money(dayExp) + (dayInc ? " · 收入 ¥" + money(dayInc) : "");
+      return '<div class="day-group"><div class="day-head"><span>' + dayLabel + ' · ' + k.slice(5) + '</span><span class="num">' + subtotal + '</span></div>' +
+        list.map(function (r) {
+          var sign = r.entry_type === "income" ? "+" : "−";
+          return '<button class="record-row" type="button" data-id="' + r.id + '">' +
+            '<span class="rec-icon"><svg><use href="#' + (CAT_ICON[r.category] || "i-tag") + '"/></svg></span>' +
+            '<span class="rec-body"><span class="rec-purpose">' + escapeHtml(r.purpose || r.category) + '</span>' +
+            '<span class="rec-meta">' + escapeHtml(r.category) + ' · ' + escapeHtml(r.account || "未指定") + ' · ' + escapeHtml(r.occurred_time || "") + '</span></span>' +
+            '<span class="rec-amount num ' + r.entry_type + '">' + sign + '¥' + money(r.amount) + '</span></button>';
+        }).join("") + '</div>';
+    }).join("");
+  }
+
+  // ===== 与云端 app.js 完全一致的一句话识别规则 =====
+  var CATEGORY_KEYWORDS = [
     { category: "餐饮", words: ["早餐", "午餐", "午饭", "晚餐", "晚饭", "吃", "饭", "火锅", "咖啡", "饮料", "零食"] },
     { category: "水果", words: ["苹果", "梨", "桃", "李子", "杏", "樱桃", "枣", "石榴", "柿子", "无花果", "山楂","草莓", "蓝莓", "树莓", "桑葚", "葡萄", "提子", "猕猴桃", "圣女果", "杨梅","橙子", "橘子", "柚子", "柠檬", "沃柑", "耙耙柑", "丑橘", "砂糖橘", "蜜橘", "金桔","西瓜", "甜瓜", "哈密瓜", "香瓜", "白兰瓜", "羊角蜜", "伊丽莎白瓜","香蕉", "芒果", "菠萝", "荔枝", "龙眼", "木瓜", "椰子", "菠萝蜜"] },
     { category: "买菜", words: [
@@ -54,1112 +193,8 @@
     { category: "理财", words: ["收益", "理财", "基金", "利息", "分红"] },
     { category: "购物", words: ["买", "购物", "衣服", "鞋", "包", "耳机", "手机", "电脑", "数码"] }
   ];
-
-  const INCOME_KEYWORDS = ["收入", "赚了", "收到", "工资", "薪水", "奖金", "报销", "退款", "返现", "转入", "入账", "收益"];
-  const EXPENSE_KEYWORDS = ["花了", "用了", "支出", "付了", "支付", "买了", "买", "交了", "消费", "请客", "转出"];
-  const ACCOUNT_OPTIONS = ["微信", "支付宝", "银行卡", "信用卡", "现金", "其他"];
-
-  const page = document.body.dataset.page || "home";
-
-  const refs = {
-    authPanel: byId("auth-panel"),
-    authForm: byId("auth-form"),
-    authEmail: byId("auth-email"),
-    authPassword: byId("auth-password"),
-    signInBtn: byId("sign-in-btn"),
-    signUpBtn: byId("sign-up-btn"),
-    signOutBtn: byId("sign-out-btn"),
-    authStatus: byId("auth-status"),
-    currentUserChip: byId("current-user-chip"),
-    syncRefreshBtn: byId("sync-refresh-btn"),
-    homeSyncTitle: byId("home-sync-title"),
-    homeSyncDescription: byId("home-sync-description"),
-    homeCurrentUser: byId("home-current-user"),
-    homeSyncState: byId("home-sync-state"),
-    pageSyncTitle: byId("page-sync-title"),
-    pageSyncDescription: byId("page-sync-description"),
-    pageCurrentUser: byId("page-current-user"),
-    pageRecordCount: byId("page-record-count"),
-    guestPanel: byId("guest-panel"),
-    appShell: byId("app-shell"),
-
-    balanceTotal: byId("balance-total"),
-    monthlyExpense: byId("monthly-expense"),
-    monthlyIncome: byId("monthly-income"),
-    recordCount: byId("record-count"),
-
-    quickInput: byId("quick-input"),
-    analyzeBtn: byId("analyze-btn"),
-    form: byId("record-form"),
-    type: byId("record-type"),
-    amount: byId("record-amount"),
-    date: byId("record-date"),
-    time: byId("record-time"),
-    category: byId("record-category"),
-    account: byId("record-account"),
-    purpose: byId("record-purpose"),
-    note: byId("record-note"),
-    saveBtn: byId("save-btn"),
-    clearFormBtn: byId("clear-form-btn"),
-    cancelEditBtn: byId("cancel-edit-btn"),
-    formStatus: byId("form-status"),
-    seedBtn: byId("seed-btn"),
-    exportBtn: byId("export-btn"),
-    backupBtn: byId("backup-btn"),
-    clearAllBtn: byId("clear-all-btn"),
-    importFile: byId("import-file"),
-    searchInput: byId("search-input"),
-    filterType: byId("filter-type"),
-    filterMonth: byId("filter-month"),
-    sortOrder: byId("sort-order"),
-    recordsList: byId("records-list"),
-    recordTemplate: byId("record-template"),
-
-    weeklyPrevBtn: byId("weekly-prev-btn"),
-    weeklyNextBtn: byId("weekly-next-btn"),
-    weeklyRange: byId("weekly-range"),
-    weeklySummary: byId("weekly-summary"),
-    weeklyDailyList: byId("weekly-daily-list"),
-    weeklyCategoryList: byId("weekly-category-list"),
-    weeklyRecordsList: byId("weekly-records-list"),
-
-    monthlyPrevBtn: byId("monthly-prev-btn"),
-    monthlyNextBtn: byId("monthly-next-btn"),
-    monthlyRange: byId("monthly-range"),
-    monthlySummary: byId("monthly-summary"),
-    monthlyCategoryChart: byId("monthly-category-chart"),
-    monthlyTrendChart: byId("monthly-trend-chart"),
-    monthlyCategoryList: byId("monthly-category-list"),
-    monthlyWeekList: byId("monthly-week-list"),
-    monthlyDailyList: byId("monthly-daily-list"),
-    monthlyRecordsList: byId("monthly-records-list"),
-    trendList: byId("trend-list")
-  };
-
-  const state = {
-    config: null,
-    supabase: null,
-    isSetupReady: false,
-    session: null,
-    currentUser: null,
-    records: [],
-    editingId: null,
-    isLoadingRecords: false,
-    isSavingRecord: false,
-    realtimeChannel: null,
-    broadcastChannel: null,
-    reloadTimer: null,
-    selectedWeekStart: getStartOfWeek(new Date()),
-    selectedMonthDate: getStartOfMonth(new Date())
-  };
-
-  init();
-
-  function byId(id) {
-    return document.getElementById(id);
-  }
-
-  async function init() {
-    populateCategoryOptions();
-    fillDefaultDateTime();
-    bindGlobalEvents();
-    bindLedgerEvents();
-    bindReportEvents();
-    bindSyncEvents();
-    bindSampleChips();
-    renderAll();
-
-    state.config = getSupabaseConfig();
-    state.isSetupReady = Boolean(state.config.supabaseUrl && state.config.supabaseAnonKey);
-
-    if (!state.isSetupReady) {
-      handleSetupMissing();
-      return;
-    }
-
-    if (!window.supabase || typeof window.supabase.createClient !== "function") {
-      setAuthStatus("Supabase SDK 加载失败，请检查网络或刷新页面。", "warn");
-      return;
-    }
-
-    state.supabase = window.supabase.createClient(state.config.supabaseUrl, state.config.supabaseAnonKey, {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true
-      }
-    });
-
-    state.supabase.auth.onAuthStateChange(async function (_event, session) {
-      const previousUserId = state.currentUser && state.currentUser.id ? state.currentUser.id : null;
-      state.session = session;
-      state.currentUser = session && session.user ? session.user : null;
-      updateAuthUi();
-
-      const nextUserId = state.currentUser && state.currentUser.id ? state.currentUser.id : null;
-      if (!nextUserId) {
-        stopRealtimeSync();
-        state.records = [];
-        state.editingId = null;
-        renderAll();
-        return;
-      }
-
-      if (previousUserId !== nextUserId) {
-        startRealtimeSync();
-        await loadRecords({ reason: "auth-change" });
-      }
-    });
-
-    await hydrateSession();
-  }
-
-  function getSupabaseConfig() {
-    const config = window.APP_CONFIG || {};
-    return {
-      supabaseUrl: String(config.supabaseUrl || "").trim(),
-      supabaseAnonKey: String(config.supabaseAnonKey || "").trim()
-    };
-  }
-
-  function handleSetupMissing() {
-    updateAuthUi();
-    setAuthStatus("请先编辑 config.js，填入 Supabase 项目地址和 publishable key。", "warn");
-    if (refs.formStatus) {
-      setStatus("当前未完成 Supabase 配置，记账功能暂不可用。", "warn");
-    }
-  }
-
-  function bindGlobalEvents() {
-    if (refs.authForm) {
-      refs.authForm.addEventListener("submit", handleSignIn);
-    }
-    if (refs.signUpBtn) {
-      refs.signUpBtn.addEventListener("click", handleSignUp);
-    }
-    if (refs.signOutBtn) {
-      refs.signOutBtn.addEventListener("click", handleSignOut);
-    }
-    if (refs.syncRefreshBtn) {
-      refs.syncRefreshBtn.addEventListener("click", function () {
-        if (!state.currentUser) {
-          setAuthStatus("请先登录后再刷新账本。", "warn");
-          return;
-        }
-        loadRecords({ reason: "manual-refresh", force: true });
-      });
-    }
-  }
-
-  function bindLedgerEvents() {
-    if (refs.analyzeBtn) refs.analyzeBtn.addEventListener("click", handleAnalyze);
-    if (refs.form) refs.form.addEventListener("submit", handleSaveRecord);
-    if (refs.clearFormBtn) refs.clearFormBtn.addEventListener("click", resetForm);
-    if (refs.cancelEditBtn) refs.cancelEditBtn.addEventListener("click", cancelEdit);
-    if (refs.seedBtn) refs.seedBtn.addEventListener("click", seedDemoData);
-    if (refs.exportBtn) refs.exportBtn.addEventListener("click", exportCsv);
-    if (refs.backupBtn) refs.backupBtn.addEventListener("click", exportJsonBackup);
-    if (refs.clearAllBtn) refs.clearAllBtn.addEventListener("click", clearAllRecords);
-    if (refs.importFile) refs.importFile.addEventListener("change", importJsonBackup);
-    if (refs.searchInput) refs.searchInput.addEventListener("input", renderRecords);
-    if (refs.filterType) refs.filterType.addEventListener("change", renderRecords);
-    if (refs.filterMonth) refs.filterMonth.addEventListener("change", renderRecords);
-    if (refs.sortOrder) refs.sortOrder.addEventListener("change", renderRecords);
-    if (refs.quickInput) {
-      refs.quickInput.addEventListener("keydown", function (event) {
-        if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-          handleAnalyze();
-        }
-      });
-    }
-  }
-
-  function bindReportEvents() {
-    if (refs.weeklyPrevBtn) {
-      refs.weeklyPrevBtn.addEventListener("click", function () {
-        state.selectedWeekStart = addDays(state.selectedWeekStart, -7);
-        renderWeeklyReport();
-      });
-    }
-    if (refs.weeklyNextBtn) {
-      refs.weeklyNextBtn.addEventListener("click", function () {
-        state.selectedWeekStart = addDays(state.selectedWeekStart, 7);
-        renderWeeklyReport();
-      });
-    }
-    if (refs.monthlyPrevBtn) {
-      refs.monthlyPrevBtn.addEventListener("click", function () {
-        state.selectedMonthDate = addMonths(state.selectedMonthDate, -1);
-        renderMonthlyReport();
-      });
-    }
-    if (refs.monthlyNextBtn) {
-      refs.monthlyNextBtn.addEventListener("click", function () {
-        state.selectedMonthDate = addMonths(state.selectedMonthDate, 1);
-        renderMonthlyReport();
-      });
-    }
-  }
-
-  function bindSampleChips() {
-    document.querySelectorAll(".sample-chip").forEach(function (chip) {
-      chip.addEventListener("click", function () {
-        if (!refs.quickInput) return;
-        refs.quickInput.value = chip.dataset.sample || "";
-        handleAnalyze();
-      });
-    });
-  }
-
-
-  function bindSyncEvents() {
-    if (typeof window.BroadcastChannel === "function") {
-      state.broadcastChannel = new window.BroadcastChannel(SYNC_CHANNEL_NAME);
-      state.broadcastChannel.addEventListener("message", function (event) {
-        const data = event && event.data ? event.data : null;
-        if (!data || data.type !== "records-updated") return;
-        if (state.currentUser && data.userId === state.currentUser.id) {
-          scheduleRecordsReload("broadcast");
-        }
-      });
-    }
-
-    window.addEventListener("storage", function (event) {
-      if (event.key !== RELOAD_EVENT_KEY || !event.newValue || !state.currentUser) return;
-      try {
-        const payload = JSON.parse(event.newValue);
-        if (payload.userId === state.currentUser.id) {
-          scheduleRecordsReload("storage");
-        }
-      } catch (_error) {
-        scheduleRecordsReload("storage");
-      }
-    });
-
-    document.addEventListener("visibilitychange", function () {
-      if (!document.hidden) {
-        scheduleRecordsReload("visibility");
-      }
-    });
-
-    window.addEventListener("focus", function () {
-      scheduleRecordsReload("focus");
-    });
-
-    window.addEventListener("pageshow", function () {
-      scheduleRecordsReload("pageshow");
-    });
-  }
-
-  function scheduleRecordsReload(reason) {
-    if (!state.currentUser || !state.supabase) return;
-    if (state.reloadTimer) {
-      window.clearTimeout(state.reloadTimer);
-    }
-    state.reloadTimer = window.setTimeout(function () {
-      state.reloadTimer = null;
-      loadRecords({ reason: reason || "scheduled-refresh", silentStatus: true, force: true });
-    }, 180);
-  }
-
-  function notifyRecordsChanged(reason) {
-    if (!state.currentUser) return;
-    const payload = {
-      type: "records-updated",
-      userId: state.currentUser.id,
-      reason: reason || "mutation",
-      at: Date.now()
-    };
-
-    try {
-      localStorage.setItem(RELOAD_EVENT_KEY, JSON.stringify(payload));
-    } catch (_error) {}
-
-    if (state.broadcastChannel) {
-      state.broadcastChannel.postMessage(payload);
-    }
-  }
-
-  function startRealtimeSync() {
-    if (!state.supabase || !state.currentUser) return;
-    stopRealtimeSync();
-
-    state.realtimeChannel = state.supabase
-      .channel("ledger-sync-" + state.currentUser.id)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: RECORDS_TABLE,
-          filter: "user_id=eq." + state.currentUser.id
-        },
-        function () {
-          scheduleRecordsReload("realtime");
-        }
-      )
-      .subscribe();
-  }
-
-  function stopRealtimeSync() {
-    if (!state.supabase || !state.realtimeChannel) return;
-    state.supabase.removeChannel(state.realtimeChannel);
-    state.realtimeChannel = null;
-  }
-
-  async function hydrateSession() {
-    if (!state.supabase) return;
-
-    setAuthStatus("正在检查登录状态…", "idle");
-    try {
-      const response = await withTimeout(
-        state.supabase.auth.getSession(),
-        12000,
-        "会话检查超时，请检查当前网络是否能访问 Supabase。"
-      );
-
-      if (response.error) {
-        console.error(response.error);
-        setAuthStatus("读取登录状态失败：" + response.error.message, "warn");
-        return;
-      }
-
-      state.session = response.data.session;
-      state.currentUser = response.data.session && response.data.session.user ? response.data.session.user : null;
-      updateAuthUi();
-
-      if (state.currentUser) {
-        startRealtimeSync();
-        await loadRecords({ reason: "hydrate-session" });
-      } else {
-        renderAll();
-        setAuthStatus("请输入邮箱和密码登录。首次注册后，数据会同步到云端账本。", "idle");
-      }
-    } catch (error) {
-      console.error(error);
-      setAuthStatus("会话检查失败：" + (error.message || error), "warn");
-    }
-  }
-
-  async function handleSignIn(event) {
-    event.preventDefault();
-
-    if (!ensureSupabaseReady()) return;
-
-    const email = String(refs.authEmail && refs.authEmail.value ? refs.authEmail.value : "").trim().toLowerCase();
-    const password = String(refs.authPassword && refs.authPassword.value ? refs.authPassword.value : "");
-
-    if (!email) {
-      setAuthStatus("请输入邮箱地址。", "warn");
-      return;
-    }
-
-    if (!password) {
-      setAuthStatus("请输入密码。", "warn");
-      return;
-    }
-
-    toggleAuthButtons(true);
-    setAuthStatus("正在登录…", "idle");
-
-    try {
-      const response = await withTimeout(
-        state.supabase.auth.signInWithPassword({ email: email, password: password }),
-        12000,
-        "登录超时，请检查当前网络是否能访问 Supabase。"
-      );
-
-      if (response.error) {
-        console.error(response.error);
-        setAuthStatus("登录失败：" + response.error.message, "warn");
-        return;
-      }
-
-      setAuthStatus("登录成功，正在同步你的云端账本。", "success");
-    } catch (error) {
-      console.error(error);
-      setAuthStatus("登录失败：" + (error.message || error), "warn");
-    } finally {
-      toggleAuthButtons(false);
-    }
-  }
-
-  async function handleSignUp() {
-    if (!ensureSupabaseReady()) return;
-
-    const email = String(refs.authEmail && refs.authEmail.value ? refs.authEmail.value : "").trim().toLowerCase();
-    const password = String(refs.authPassword && refs.authPassword.value ? refs.authPassword.value : "");
-
-    if (!email) {
-      setAuthStatus("请输入邮箱地址。", "warn");
-      return;
-    }
-
-    if (!password || password.length < 6) {
-      setAuthStatus("密码至少需要 6 位。", "warn");
-      return;
-    }
-
-    toggleAuthButtons(true);
-    setAuthStatus("正在创建账号…", "idle");
-
-    try {
-      const response = await withTimeout(
-        state.supabase.auth.signUp({
-          email: email,
-          password: password,
-          options: {
-            emailRedirectTo: getRedirectUrl()
-          }
-        }),
-        12000,
-        "注册超时，请检查当前网络是否能访问 Supabase。"
-      );
-
-      if (response.error) {
-        console.error(response.error);
-        setAuthStatus("注册失败：" + response.error.message, "warn");
-        return;
-      }
-
-      if (response.data && response.data.session) {
-        setAuthStatus("注册成功，已自动登录。", "success");
-      } else {
-        setAuthStatus("注册成功。请去邮箱完成确认，再回到站点登录。", "success");
-      }
-    } catch (error) {
-      console.error(error);
-      setAuthStatus("注册失败：" + (error.message || error), "warn");
-    } finally {
-      toggleAuthButtons(false);
-    }
-  }
-
-  async function handleSignOut() {
-    if (!state.supabase) return;
-
-    setAuthStatus("正在退出登录…", "idle");
-    if (refs.signOutBtn) refs.signOutBtn.disabled = true;
-
-    try {
-      const response = await state.supabase.auth.signOut();
-      if (response.error) {
-        console.error(response.error);
-        setAuthStatus("退出失败：" + response.error.message, "warn");
-        return;
-      }
-      state.records = [];
-      state.editingId = null;
-      if (refs.authPassword) refs.authPassword.value = "";
-      renderAll();
-      stopRealtimeSync();
-      setAuthStatus("你已退出登录。", "success");
-    } catch (error) {
-      console.error(error);
-      setAuthStatus("退出失败：" + (error.message || error), "warn");
-    } finally {
-      if (refs.signOutBtn) refs.signOutBtn.disabled = false;
-    }
-  }
-
-  function toggleAuthButtons(disabled) {
-    if (refs.signInBtn) refs.signInBtn.disabled = disabled;
-    if (refs.signUpBtn) refs.signUpBtn.disabled = disabled;
-  }
-
-  function ensureSupabaseReady() {
-    if (!state.isSetupReady || !state.supabase) {
-      setAuthStatus("请先填写 config.js 里的 Supabase 配置。", "warn");
-      return false;
-    }
-    return true;
-  }
-
-  function getRedirectUrl() {
-    return window.location.href.split("#")[0];
-  }
-
-  function updateAuthUi() {
-    const isLoggedIn = Boolean(state.currentUser);
-
-    if (refs.currentUserChip) {
-      refs.currentUserChip.textContent = !state.isSetupReady ? "待配置" : (isLoggedIn ? getUserLabel() : "未登录");
-    }
-    if (refs.signOutBtn) {
-      refs.signOutBtn.classList.toggle("hidden", !isLoggedIn);
-    }
-    if (refs.authPanel) {
-      refs.authPanel.classList.toggle("hidden", isLoggedIn);
-    }
-    if (refs.guestPanel) {
-      refs.guestPanel.classList.toggle("hidden", isLoggedIn);
-    }
-    if (refs.appShell) {
-      refs.appShell.classList.toggle("hidden", !isLoggedIn);
-    }
-
-    if (!state.isSetupReady) {
-      setSyncCardTexts("待配置", "请先填写 config.js，并在 Supabase 里完成 URL 配置与数据表初始化。", "未连接", "待配置");
-      return;
-    }
-
-    if (!isLoggedIn) {
-      setSyncCardTexts("未登录", "登录后，账本会按当前账号写入 Supabase，并在不同设备之间同步。", "未连接", "等待登录");
-      return;
-    }
-
-    setSyncCardTexts(
-      "已连接",
-      "当前账本正在使用 Supabase 云端同步，不同设备登录同一账号会看到同一份数据。",
-      getUserLabel(),
-      state.isLoadingRecords ? "同步中" : "已同步"
-    );
-  }
-
-  function setSyncCardTexts(title, description, currentUserText, stateText) {
-    if (refs.homeSyncTitle) refs.homeSyncTitle.textContent = title;
-    if (refs.homeSyncDescription) refs.homeSyncDescription.textContent = description;
-    if (refs.homeCurrentUser) refs.homeCurrentUser.textContent = currentUserText;
-    if (refs.homeSyncState) refs.homeSyncState.textContent = stateText;
-
-    if (refs.pageSyncTitle) refs.pageSyncTitle.textContent = title;
-    if (refs.pageSyncDescription) refs.pageSyncDescription.textContent = description;
-    if (refs.pageCurrentUser) refs.pageCurrentUser.textContent = currentUserText;
-    if (refs.pageRecordCount) refs.pageRecordCount.textContent = String(state.records.length || 0);
-  }
-
-  function getUserLabel() {
-    return (state.currentUser && (state.currentUser.email || state.currentUser.id)) || "未连接";
-  }
-
-  async function loadRecords(options) {
-    if (!state.supabase || !state.currentUser) return;
-
-    const opts = options || {};
-    state.isLoadingRecords = true;
-    updateAuthUi();
-
-    try {
-      const response = await withTimeout(
-        state.supabase
-          .from(RECORDS_TABLE)
-          .select(LEDGER_SELECT_COLUMNS)
-          .order("occurred_on", { ascending: false })
-          .order("occurred_time", { ascending: false, nullsFirst: false })
-          .order("created_at", { ascending: false }),
-        12000,
-        "账本同步超时，请检查当前网络是否能访问 Supabase。"
-      );
-
-      if (response.error) {
-        console.error(response.error);
-        setAuthStatus("同步失败：" + response.error.message, "warn");
-        return;
-      }
-
-      state.records = sortRecords((response.data || []).map(mapRowToRecord));
-      renderAll();
-      if (!opts.silentStatus) {
-        setAuthStatus("已连接云端账本，当前共有 " + state.records.length + " 条记录。", "success");
-      }
-    } catch (error) {
-      console.error(error);
-      setAuthStatus("同步失败：" + (error.message || error), "warn");
-    } finally {
-      state.isLoadingRecords = false;
-      updateAuthUi();
-    }
-  }
-
-  function mapRowToRecord(row) {
-    return {
-      id: row.id,
-      type: row.entry_type,
-      amount: Number(row.amount || 0),
-      date: row.occurred_on,
-      time: row.occurred_time || "",
-      category: row.category || "其他",
-      account: row.account || "其他",
-      purpose: row.purpose || "未命名记录",
-      note: row.note || "",
-      createdAt: row.created_at || null,
-      updatedAt: row.updated_at || null
-    };
-  }
-
-  function renderAll() {
-    updateAuthUi();
-    renderStats();
-    renderRecords();
-    renderWeeklyReport();
-    renderMonthlyReport();
-  }
-
-  function renderStats() {
-    if (!refs.balanceTotal || !refs.monthlyExpense || !refs.monthlyIncome || !refs.recordCount) return;
-
-    const currentMonth = formatMonthKey(new Date());
-    let totalIncome = 0;
-    let totalExpense = 0;
-    let monthlyIncome = 0;
-    let monthlyExpense = 0;
-
-    state.records.forEach(function (record) {
-      const amount = Number(record.amount || 0);
-      const monthKey = String(record.date || "").slice(0, 7);
-      if (record.type === "income") {
-        totalIncome += amount;
-        if (monthKey === currentMonth) monthlyIncome += amount;
-      } else {
-        totalExpense += amount;
-        if (monthKey === currentMonth) monthlyExpense += amount;
-      }
-    });
-
-    refs.balanceTotal.textContent = formatCurrency(totalIncome - totalExpense);
-    refs.monthlyExpense.textContent = formatCurrency(monthlyExpense);
-    refs.monthlyIncome.textContent = formatCurrency(monthlyIncome);
-    refs.recordCount.textContent = String(state.records.length);
-    if (refs.pageRecordCount) refs.pageRecordCount.textContent = String(state.records.length);
-  }
-
-  function renderRecords() {
-    if (!refs.recordsList || !refs.recordTemplate) return;
-
-    const records = getFilteredRecords();
-    if (!records.length) {
-      refs.recordsList.innerHTML = '<div class="empty-state">当前没有匹配的账目，先新增一笔试试。</div>';
-      return;
-    }
-
-    refs.recordsList.innerHTML = "";
-    const fragment = document.createDocumentFragment();
-
-    records.forEach(function (record) {
-      const node = refs.recordTemplate.content.cloneNode(true);
-      const amountEl = node.querySelector(".record-amount");
-      node.querySelector(".record-purpose").textContent = record.purpose;
-      amountEl.textContent = (record.type === "income" ? "+" : "-") + formatCurrency(record.amount);
-      amountEl.classList.add(record.type === "income" ? "amount-income" : "amount-expense");
-      node.querySelector(".record-meta").textContent = record.date + " " + (record.time || "") + " · " + record.category + " · " + record.account;
-      node.querySelector(".record-note").textContent = record.note || "无备注";
-
-      const editBtn = node.querySelector(".record-edit-btn");
-      if (editBtn) {
-        editBtn.addEventListener("click", function () {
-          beginEdit(record.id);
-        });
-      }
-
-      const deleteBtn = node.querySelector(".record-delete-btn");
-      if (deleteBtn) {
-        deleteBtn.addEventListener("click", function () {
-          deleteRecord(record.id);
-        });
-      }
-
-      fragment.appendChild(node);
-    });
-
-    refs.recordsList.appendChild(fragment);
-  }
-
-  function getFilteredRecords() {
-    let records = state.records.slice();
-
-    const keyword = refs.searchInput ? String(refs.searchInput.value || "").trim().toLowerCase() : "";
-    const type = refs.filterType ? refs.filterType.value : "all";
-    const month = refs.filterMonth ? refs.filterMonth.value : "";
-    const sortOrder = refs.sortOrder ? refs.sortOrder.value : "desc";
-
-    if (keyword) {
-      records = records.filter(function (record) {
-        const merged = (record.purpose + " " + (record.note || "") + " " + (record.category || "") + " " + (record.account || "")).toLowerCase();
-        return merged.indexOf(keyword) >= 0;
-      });
-    }
-
-    if (type !== "all") {
-      records = records.filter(function (record) {
-        return record.type === type;
-      });
-    }
-
-    if (month) {
-      records = records.filter(function (record) {
-        return String(record.date || "").slice(0, 7) === month;
-      });
-    }
-
-    records.sort(function (a, b) {
-      if (sortOrder === "amount-desc") return Number(b.amount || 0) - Number(a.amount || 0);
-      if (sortOrder === "amount-asc") return Number(a.amount || 0) - Number(b.amount || 0);
-      const left = a.date + "T" + (a.time || "00:00");
-      const right = b.date + "T" + (b.time || "00:00");
-      return sortOrder === "asc" ? left.localeCompare(right) : right.localeCompare(left);
-    });
-
-    return records;
-  }
-
-  function renderWeeklyReport() {
-    if (!refs.weeklyRange || !refs.weeklySummary || !refs.weeklyDailyList || !refs.weeklyCategoryList || !refs.weeklyRecordsList) {
-      return;
-    }
-
-    state.selectedWeekStart = getStartOfWeek(state.selectedWeekStart);
-    const weekStart = state.selectedWeekStart;
-    const weekEnd = addDays(weekStart, 6);
-    refs.weeklyRange.textContent = formatFriendlyDate(weekStart) + " - " + formatFriendlyDate(weekEnd);
-
-    const weeklyRecords = state.records.filter(function (record) {
-      return isRecordInRange(record, weekStart, weekEnd);
-    });
-    const weeklyIncome = sumAmounts(weeklyRecords.filter(function (record) { return record.type === "income"; }));
-    const weeklyExpense = sumAmounts(weeklyRecords.filter(function (record) { return record.type === "expense"; }));
-    const weeklyTopCategory = findTopExpenseCategory(weeklyRecords);
-    const dailyBuckets = buildDailyBuckets(weekStart, 7, weeklyRecords);
-    const peakDay = findPeakExpenseDay(dailyBuckets);
-
-    refs.weeklySummary.innerHTML = renderSummaryTiles([
-      { label: "本周收入", value: formatCurrency(weeklyIncome) },
-      { label: "本周支出", value: formatCurrency(weeklyExpense) },
-      { label: "本周净额", value: formatCurrency(weeklyIncome - weeklyExpense) },
-      { label: "记录总数", value: weeklyRecords.length + " 笔" },
-      { label: "最高支出日", value: peakDay.label },
-      { label: "最高支出分类", value: weeklyTopCategory.name }
-    ]);
-
-    renderDailyList(refs.weeklyDailyList, dailyBuckets, "本周还没有记录。", false);
-    renderCategoryBreakdown(refs.weeklyCategoryList, weeklyRecords.filter(function (record) { return record.type === "expense"; }), "本周还没有支出记录。");
-    renderReportRecordList(refs.weeklyRecordsList, weeklyRecords, "本周还没有账目明细。");
-  }
-
-  function renderMonthlyReport() {
-    if (!refs.monthlyRange || !refs.monthlySummary || !refs.monthlyCategoryChart || !refs.monthlyTrendChart || !refs.monthlyCategoryList || !refs.monthlyWeekList || !refs.monthlyDailyList || !refs.monthlyRecordsList || !refs.trendList) {
-      return;
-    }
-
-    state.selectedMonthDate = getStartOfMonth(state.selectedMonthDate);
-    const monthStart = state.selectedMonthDate;
-    const monthEnd = getEndOfMonth(monthStart);
-    refs.monthlyRange.textContent = formatMonthLabel(monthStart);
-
-    const monthlyRecords = state.records.filter(function (record) {
-      return isRecordInRange(record, monthStart, monthEnd);
-    });
-    const monthlyIncome = sumAmounts(monthlyRecords.filter(function (record) { return record.type === "income"; }));
-    const monthlyExpenseRecords = monthlyRecords.filter(function (record) { return record.type === "expense"; });
-    const monthlyExpense = sumAmounts(monthlyExpenseRecords);
-    const monthlyTopCategory = findTopExpenseCategory(monthlyRecords);
-    const monthDailyBuckets = buildDailyBuckets(monthStart, getDaysInMonth(monthStart), monthlyRecords);
-    const monthlyTrend = buildMonthlyTrend(state.records, 6, monthStart);
-    const peakDay = findPeakExpenseDay(monthDailyBuckets);
-
-    refs.monthlySummary.innerHTML = renderSummaryTiles([
-      { label: "本月收入", value: formatCurrency(monthlyIncome) },
-      { label: "本月支出", value: formatCurrency(monthlyExpense) },
-      { label: "本月净额", value: formatCurrency(monthlyIncome - monthlyExpense) },
-      { label: "记录总数", value: monthlyRecords.length + " 笔" },
-      { label: "最高支出分类", value: monthlyTopCategory.name },
-      { label: "最高支出日", value: peakDay.label }
-    ]);
-
-    renderMonthlyCategoryChart(refs.monthlyCategoryChart, monthlyExpenseRecords, "本月还没有支出数据，先记几笔再来看图表。\n");
-    renderCategoryBreakdown(refs.monthlyCategoryList, monthlyExpenseRecords, "本月还没有支出记录。");
-    renderWeeklySlices(refs.monthlyWeekList, buildMonthWeekBuckets(monthStart, monthEnd, monthlyRecords), "本月还没有周度数据。");
-    renderDailyList(refs.monthlyDailyList, monthDailyBuckets, "本月还没有每日流水。", true);
-    renderMonthlyTrendChart(refs.monthlyTrendChart, monthlyTrend, "至少要有一个月的数据，图表趋势才会更清晰。");
-    renderTrendList(refs.trendList, monthlyTrend, "至少要有一个月的数据，趋势图才会更有意思。", true);
-    renderReportRecordList(refs.monthlyRecordsList, monthlyRecords, "本月还没有账目明细。");
-  }
-
-  function renderSummaryTiles(items) {
-    return items.map(function (item) {
-      return '\n        <article class="mini-tile">\n          <p>' + escapeHtml(item.label) + '</p>\n          <strong>' + escapeHtml(item.value) + '</strong>\n        </article>\n      ';
-    }).join("");
-  }
-
-  function renderCategoryBreakdown(target, expenseRecords, emptyMessage) {
-    if (!target) return;
-    if (!expenseRecords.length) {
-      target.innerHTML = '<div class="empty-state">' + escapeHtml(emptyMessage) + '</div>';
-      return;
-    }
-
-    const grouped = expenseRecords.reduce(function (map, record) {
-      map[record.category] = (map[record.category] || 0) + Number(record.amount || 0);
-      return map;
-    }, {});
-
-    const items = Object.entries(grouped).sort(function (a, b) { return b[1] - a[1]; });
-    const maxValue = items[0][1] || 1;
-
-    target.innerHTML = items.map(function (item) {
-      const category = item[0];
-      const amount = item[1];
-      const width = Math.max((amount / maxValue) * 100, 6);
-      return '\n        <div class="breakdown-item">\n          <div class="breakdown-row">\n            <strong>' + escapeHtml(category) + '</strong>\n            <span>' + formatCurrency(amount) + '</span>\n          </div>\n          <div class="breakdown-track">\n            <div class="breakdown-bar" style="width:' + width + '%"></div>\n          </div>\n        </div>\n      ';
-    }).join("");
-  }
-
-  function renderDailyList(target, buckets, emptyMessage, scrollable) {
-    if (!target) return;
-    const hasAnyValue = buckets.some(function (bucket) {
-      return bucket.income > 0 || bucket.expense > 0;
-    });
-
-    target.classList.toggle("is-scrollable", Boolean(scrollable));
-
-    if (!hasAnyValue) {
-      target.innerHTML = '<div class="empty-state">' + escapeHtml(emptyMessage) + '</div>';
-      return;
-    }
-
-    const maxAmount = Math.max.apply(null, buckets.map(function (bucket) {
-      return Math.max(bucket.income, bucket.expense);
-    }).concat([1]));
-
-    target.innerHTML = buckets.map(function (bucket) {
-      const incomeWidth = Math.max((bucket.income / maxAmount) * 100, bucket.income > 0 ? 6 : 0);
-      const expenseWidth = Math.max((bucket.expense / maxAmount) * 100, bucket.expense > 0 ? 6 : 0);
-      return '\n        <div class="breakdown-item">\n          <div class="breakdown-row">\n            <strong>' + escapeHtml(bucket.label) + '</strong>\n            <span>' + formatCurrency(bucket.income - bucket.expense) + '</span>\n          </div>\n          <div class="daily-track">\n            <div class="trend-track"><div class="trend-income" style="width:' + incomeWidth + '%"></div></div>\n            <div class="trend-track"><div class="trend-expense" style="width:' + expenseWidth + '%"></div></div>\n          </div>\n          <div class="trend-head muted">\n            <span>收入 ' + formatCurrency(bucket.income) + ' / 支出 ' + formatCurrency(bucket.expense) + '</span>\n            <span>' + bucket.count + ' 笔</span>\n          </div>\n        </div>\n      ';
-    }).join("");
-  }
-
-  function renderWeeklySlices(target, buckets, emptyMessage) {
-    if (!target) return;
-    if (!buckets.length || buckets.every(function (bucket) { return bucket.income === 0 && bucket.expense === 0; })) {
-      target.innerHTML = '<div class="empty-state">' + escapeHtml(emptyMessage) + '</div>';
-      return;
-    }
-
-    const maxAmount = Math.max.apply(null, buckets.map(function (bucket) {
-      return Math.max(bucket.income, bucket.expense);
-    }).concat([1]));
-
-    target.innerHTML = buckets.map(function (bucket) {
-      const width = Math.max((Math.max(bucket.income, bucket.expense) / maxAmount) * 100, 6);
-      const dominantClass = bucket.income >= bucket.expense ? "trend-income" : "trend-expense";
-      return '\n        <div class="breakdown-item">\n          <div class="breakdown-row">\n            <strong>' + escapeHtml(bucket.label) + '</strong>\n            <span>' + formatCurrency(bucket.income - bucket.expense) + '</span>\n          </div>\n          <div class="trend-track"><div class="' + dominantClass + '" style="width:' + width + '%"></div></div>\n          <div class="trend-head muted">\n            <span>收入 ' + formatCurrency(bucket.income) + ' / 支出 ' + formatCurrency(bucket.expense) + '</span>\n            <span>' + bucket.count + ' 笔</span>\n          </div>\n        </div>\n      ';
-    }).join("");
-  }
-
-  function renderTrendList(target, trend, emptyMessage, scrollable) {
-    if (!target) return;
-    target.classList.toggle("is-scrollable", Boolean(scrollable));
-
-    if (!trend.length || trend.every(function (item) { return item.income === 0 && item.expense === 0; })) {
-      target.innerHTML = '<div class="empty-state">' + escapeHtml(emptyMessage) + '</div>';
-      return;
-    }
-
-    const maxAmount = Math.max.apply(null, trend.map(function (item) {
-      return Math.max(item.income, item.expense);
-    }).concat([1]));
-
-    target.innerHTML = trend.map(function (item) {
-      const incomeWidth = Math.max((item.income / maxAmount) * 100, item.income > 0 ? 6 : 0);
-      const expenseWidth = Math.max((item.expense / maxAmount) * 100, item.expense > 0 ? 6 : 0);
-      return '\n        <div class="breakdown-item">\n          <div class="breakdown-row">\n            <strong>' + escapeHtml(item.label) + '</strong>\n            <span>收入 ' + formatCurrency(item.income) + ' / 支出 ' + formatCurrency(item.expense) + '</span>\n          </div>\n          <div class="daily-track">\n            <div class="trend-track"><div class="trend-income" style="width:' + incomeWidth + '%"></div></div>\n            <div class="trend-track"><div class="trend-expense" style="width:' + expenseWidth + '%"></div></div>\n          </div>\n        </div>\n      ';
-    }).join("");
-  }
-
-  function renderMonthlyCategoryChart(target, expenseRecords, emptyMessage) {
-    if (!target) return;
-
-    if (!expenseRecords.length) {
-      target.innerHTML = '<div class="empty-state">' + escapeHtml(emptyMessage) + '</div>';
-      return;
-    }
-
-    const grouped = expenseRecords.reduce(function (map, record) {
-      map[record.category] = (map[record.category] || 0) + Number(record.amount || 0);
-      return map;
-    }, {});
-
-    const entries = Object.entries(grouped).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 6);
-    const total = entries.reduce(function (sum, entry) { return sum + entry[1]; }, 0) || 1;
-    const topAmount = entries[0] ? entries[0][1] : 1;
-
-    target.innerHTML = '\n      <div class="chart-shell">\n        <p class="muted">本月支出最多的分类排在最上面，条越长代表占比越高。</p>\n        <div class="breakdown-list">' +
-          entries.map(function (entry) {
-            const category = entry[0];
-            const amount = entry[1];
-            const ratio = (amount / total) * 100;
-            const width = Math.max((amount / topAmount) * 100, 10);
-            return '\n              <article class="breakdown-item">\n                <div class="breakdown-row">\n                  <strong>' + escapeHtml(category) + '</strong>\n                  <span>' + formatCurrency(amount) + ' · ' + ratio.toFixed(1) + '%</span>\n                </div>\n                <div class="breakdown-track"><div class="breakdown-bar" style="width:' + width + '%"></div></div>\n              </article>\n            ';
-          }).join("") +
-        '</div>\n      </div>\n    ';
-  }
-
-  function renderMonthlyTrendChart(target, trend, emptyMessage) {
-    if (!target) return;
-
-    if (!trend.length || trend.every(function (item) { return item.income === 0 && item.expense === 0; })) {
-      target.innerHTML = '<div class="empty-state">' + escapeHtml(emptyMessage) + '</div>';
-      return;
-    }
-
-    const maxAmount = Math.max.apply(null, trend.map(function (item) {
-      return Math.max(item.income, item.expense);
-    }).concat([1]));
-
-    target.innerHTML = '\n      <div class="chart-shell">\n        <div class="trend-chart">' +
-          trend.map(function (item) {
-            const incomeHeight = Math.max((item.income / maxAmount) * 100, item.income > 0 ? 8 : 0);
-            const expenseHeight = Math.max((item.expense / maxAmount) * 100, item.expense > 0 ? 8 : 0);
-            return '\n              <article class="trend-col">\n                <div class="trend-bars">\n                  <div class="trend-bar trend-income" style="height:' + incomeHeight + '%"></div>\n                  <div class="trend-bar trend-expense" style="height:' + expenseHeight + '%"></div>\n                </div>\n                <strong class="trend-label">' + escapeHtml(item.label) + '</strong>\n                <span class="trend-meta">收 ' + formatCompactCurrency(item.income) + '<br />支 ' + formatCompactCurrency(item.expense) + '</span>\n              </article>\n            ';
-          }).join("") +
-        '</div>\n      </div>\n    ';
-  }
-
-  function renderReportRecordList(target, records, emptyMessage) {
-    if (!target) return;
-    if (!records.length) {
-      target.innerHTML = '<div class="empty-state">' + escapeHtml(emptyMessage) + '</div>';
-      return;
-    }
-
-    const sorted = sortRecords(records);
-    target.innerHTML = sorted.map(function (record) {
-      return '\n        <article class="record-item">\n          <div class="record-main">\n            <div class="record-heading">\n              <h4 class="record-purpose">' + escapeHtml(record.purpose) + '</h4>\n              <span class="record-amount ' + (record.type === "income" ? "amount-income" : "amount-expense") + '">' + (record.type === "income" ? "+" : "-") + formatCurrency(record.amount) + '</span>\n            </div>\n            <p class="record-meta">' + escapeHtml(record.date) + ' ' + escapeHtml(record.time || "") + ' · ' + escapeHtml(record.category) + ' · ' + escapeHtml(record.account || "其他") + '</p>\n            <p class="record-note">' + escapeHtml(record.note || "无备注") + '</p>\n          </div>\n        </article>\n      ';
-    }).join("");
-  }
-
-  function buildMonthlyTrend(records, monthsBack, anchorDate) {
-    const buckets = [];
-    const base = getStartOfMonth(anchorDate || new Date());
-
-    for (let index = monthsBack - 1; index >= 0; index -= 1) {
-      const date = new Date(base.getFullYear(), base.getMonth() - index, 1);
-      buckets.push({
-        key: formatMonthKey(date),
-        label: date.getMonth() + 1 + "月",
-        income: 0,
-        expense: 0
-      });
-    }
-
-    records.forEach(function (record) {
-      const bucket = buckets.find(function (item) {
-        return item.key === String(record.date || "").slice(0, 7);
-      });
-      if (!bucket) return;
-      if (record.type === "income") bucket.income += Number(record.amount || 0);
-      else bucket.expense += Number(record.amount || 0);
-    });
-
-    return buckets;
-  }
-
-  function buildDailyBuckets(startDate, days, records) {
-    const buckets = [];
-    for (let index = 0; index < days; index += 1) {
-      const currentDate = addDays(startDate, index);
-      const isoDate = formatDateInput(currentDate);
-      const dayRecords = records.filter(function (record) {
-        return record.date === isoDate;
-      });
-      buckets.push({
-        date: isoDate,
-        label: formatDayBucketLabel(currentDate, days <= 7),
-        income: sumAmounts(dayRecords.filter(function (record) { return record.type === "income"; })),
-        expense: sumAmounts(dayRecords.filter(function (record) { return record.type === "expense"; })),
-        count: dayRecords.length
-      });
-    }
-    return buckets;
-  }
-
-  function buildMonthWeekBuckets(monthStart, monthEnd, records) {
-    const buckets = [];
-    let cursor = getStartOfWeek(monthStart);
-
-    while (cursor <= monthEnd) {
-      const sliceStart = new Date(cursor);
-      const sliceEnd = addDays(sliceStart, 6);
-      const visibleStart = sliceStart < monthStart ? monthStart : sliceStart;
-      const visibleEnd = sliceEnd > monthEnd ? monthEnd : sliceEnd;
-      const sliceRecords = records.filter(function (record) {
-        return isRecordInRange(record, visibleStart, visibleEnd);
-      });
-
-      buckets.push({
-        label: (visibleStart.getMonth() + 1) + "/" + visibleStart.getDate() + " - " + (visibleEnd.getMonth() + 1) + "/" + visibleEnd.getDate(),
-        income: sumAmounts(sliceRecords.filter(function (record) { return record.type === "income"; })),
-        expense: sumAmounts(sliceRecords.filter(function (record) { return record.type === "expense"; })),
-        count: sliceRecords.length
-      });
-
-      cursor = addDays(sliceStart, 7);
-    }
-
-    return buckets;
-  }
-
-  function findTopExpenseCategory(records) {
-    const map = {};
-    records.filter(function (record) { return record.type === "expense"; }).forEach(function (record) {
-      map[record.category] = (map[record.category] || 0) + Number(record.amount || 0);
-    });
-    const top = Object.entries(map).sort(function (a, b) { return b[1] - a[1]; })[0];
-    return top ? { name: top[0], amount: top[1] } : { name: "暂无", amount: 0 };
-  }
-
-  function findPeakExpenseDay(buckets) {
-    const top = buckets.slice().sort(function (a, b) { return b.expense - a.expense; })[0];
-    if (!top || top.expense <= 0) return { label: "暂无", amount: 0 };
-    return { label: top.label, amount: top.expense };
-  }
-
-  function handleAnalyze() {
-    if (!refs.quickInput) return;
-    const rawText = String(refs.quickInput.value || "").trim();
-    if (!rawText) {
-      setStatus("先输入一句话，再自动识别。", "warn");
-      return;
-    }
-
-    const parsed = parseNaturalLanguageEntry(rawText);
-    refs.type.value = parsed.type;
-    refs.amount.value = parsed.amount != null ? parsed.amount : "";
-    refs.date.value = parsed.date;
-    refs.time.value = parsed.time;
-    refs.category.value = parsed.category;
-    refs.purpose.value = parsed.purpose;
-    refs.note.value = parsed.note;
-
-    if (!parsed.amount) {
-      setStatus("已识别大部分字段，但金额没有识别出来，请手动补一下。", "warn");
-      return;
-    }
-
-    setStatus("识别完成，可以直接保存，也可以继续修改。", "success");
-  }
-
-  function parseNaturalLanguageEntry(rawText) {
-    const normalizedText = normalizeText(rawText);
-    const type = inferType(normalizedText);
-    const amountInfo = extractAmount(normalizedText);
-    const dateInfo = extractDateTime(normalizedText);
-    const category = inferCategory(normalizedText, type);
-    const purpose = extractPurpose(normalizedText, {
-      amountText: amountInfo.matchText,
-      dateText: dateInfo.dateText,
-      timeText: dateInfo.timeText
-    });
-
-    return {
-      type: type,
-      amount: amountInfo.amount,
-      category: category,
-      purpose: purpose,
-      note: rawText,
-      date: dateInfo.date,
-      time: dateInfo.time
-    };
-  }
+  var INCOME_KEYWORDS = ["收入", "赚了", "收到", "工资", "薪水", "奖金", "报销", "退款", "返现", "转入", "入账", "收益"];
+  var EXPENSE_KEYWORDS = ["花了", "用了", "支出", "付了", "支付", "买了", "买", "交了", "消费", "请客", "转出"];
 
   function normalizeText(text) {
     return text
@@ -1171,65 +206,61 @@
       .replace(/\s+/g, " ")
       .trim();
   }
-
   function inferType(text) {
     if (INCOME_KEYWORDS.some(function (word) { return text.indexOf(word) >= 0; })) return "income";
     if (EXPENSE_KEYWORDS.some(function (word) { return text.indexOf(word) >= 0; })) return "expense";
     return "expense";
   }
-
   function extractAmount(text) {
-    const explicitPatterns = [
+    var explicitPatterns = [
       /([0-9]+(?:\.[0-9]{1,2})?)\s*(?:元|块钱|块|人民币)/i,
       /(?:花了|用了|支出|付了|支付|买了|消费|交了|收入|赚了|收到|报销|退款|转入|转出)\s*([0-9]+(?:\.[0-9]{1,2})?)/i,
       /¥\s*([0-9]+(?:\.[0-9]{1,2})?)/i
     ];
-
-    for (let index = 0; index < explicitPatterns.length; index += 1) {
-      const match = text.match(explicitPatterns[index]);
-      if (match) {
-        return { amount: Number(match[1]), matchText: match[0] };
-      }
+    for (var index = 0; index < explicitPatterns.length; index += 1) {
+      var match = text.match(explicitPatterns[index]);
+      if (match) return { amount: Number(match[1]), matchText: match[0] };
     }
-
-    const matches = Array.from(text.matchAll(/\d+(?:\.\d{1,2})?/g));
-    const candidates = matches.map(function (match) {
-      const token = match[0];
-      const index = match.index || 0;
-      const prev = text[index - 1] || "";
-      const next = text[index + token.length] || "";
-      const nearCurrency = /(元|块|¥)/.test(text.slice(index, index + token.length + 2));
-      const looksLikeDateOrTime = ["年", "月", "日", "号", ":", "点"].indexOf(next) >= 0 || ["年", "月", ":"].indexOf(prev) >= 0;
+    var matches = Array.from(text.matchAll(/\d+(?:\.\d{1,2})?/g));
+    var candidates = matches.map(function (m) {
+      var token = m[0];
+      var pos = m.index || 0;
+      var prev = text[pos - 1] || "";
+      var next = text[pos + token.length] || "";
+      var nearCurrency = /(元|块|¥)/.test(text.slice(pos, pos + token.length + 2));
+      var looksLikeDateOrTime = ["年", "月", "日", "号", ":", "点"].indexOf(next) >= 0 || ["年", "月", ":"].indexOf(prev) >= 0;
       return {
         amount: Number(token),
         matchText: token,
         score: (nearCurrency ? 3 : 0) + (looksLikeDateOrTime ? -5 : 0) + (Number(token) >= 1 ? 1 : 0)
       };
-    }).filter(function (candidate) {
-      return candidate.score > 0;
-    }).sort(function (a, b) {
+    }).filter(function (c) { return c.score > 0; }).sort(function (a, b) {
       return b.score - a.score || b.amount - a.amount;
     });
-
     return candidates[0] || { amount: null, matchText: "" };
   }
-
+  function resolveWeekdayDate(prefix, weekdayText, now) {
+    var weekdayMap = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 0, 天: 0 };
+    var target = weekdayMap[weekdayText];
+    var date = new Date(now);
+    var current = date.getDay();
+    var diff = target - current;
+    if (prefix === "上周") diff -= 7;
+    else if (prefix === "这周" || prefix === "本周") { if (diff > 0) diff -= 7; }
+    date.setDate(date.getDate() + diff);
+    return date;
+  }
   function extractDateTime(text) {
-    const now = new Date();
-    let workingDate = new Date(now);
-    let dateText = "";
-    let timeText = "";
-
-    const fullDateMatch = text.match(/(\d{4})[年/-](\d{1,2})[月/-](\d{1,2})日?/);
-    const monthDateMatch = text.match(/(\d{1,2})[月/-](\d{1,2})日?/);
-    const relativeDayMap = [
-      { token: "今天", offset: 0 },
-      { token: "昨日", offset: -1 },
-      { token: "昨天", offset: -1 },
-      { token: "前天", offset: -2 },
-      { token: "明天", offset: 1 }
+    var now = new Date();
+    var workingDate = new Date(now);
+    var dateText = "";
+    var timeText = "";
+    var fullDateMatch = text.match(/(\d{4})[年/-](\d{1,2})[月/-](\d{1,2})日?/);
+    var monthDateMatch = text.match(/(\d{1,2})[月/-](\d{1,2})日?/);
+    var relativeDayMap = [
+      { token: "今天", offset: 0 }, { token: "昨日", offset: -1 },
+      { token: "昨天", offset: -1 }, { token: "前天", offset: -2 }, { token: "明天", offset: 1 }
     ];
-
     if (fullDateMatch) {
       workingDate = new Date(Number(fullDateMatch[1]), Number(fullDateMatch[2]) - 1, Number(fullDateMatch[3]));
       dateText = fullDateMatch[0];
@@ -1237,26 +268,23 @@
       workingDate = new Date(now.getFullYear(), Number(monthDateMatch[1]) - 1, Number(monthDateMatch[2]));
       dateText = monthDateMatch[0];
     } else {
-      const relativeDay = relativeDayMap.find(function (item) {
-        return text.indexOf(item.token) >= 0;
-      });
+      var relativeDay = relativeDayMap.find(function (item) { return text.indexOf(item.token) >= 0; });
       if (relativeDay) {
         workingDate.setDate(now.getDate() + relativeDay.offset);
         dateText = relativeDay.token;
       } else {
-        const weekMatch = text.match(/(上周|这周|本周)?([一二三四五六日天])(?:上午|中午|下午|晚上)?/);
+        var weekMatch = text.match(/(上周|这周|本周)?([一二三四五六日天])(?:上午|中午|下午|晚上)?/);
         if (weekMatch && weekMatch[0].indexOf("周") >= 0) {
           workingDate = resolveWeekdayDate(weekMatch[1] || "这周", weekMatch[2], now);
           dateText = weekMatch[0];
         }
       }
     }
-
-    const clockMatch = text.match(/(凌晨|早上|上午|中午|下午|晚上)?\s*(\d{1,2})(?:[:点时](\d{1,2}))?(半)?(?:分)?/);
+    var clockMatch = text.match(/(凌晨|早上|上午|中午|下午|晚上)?\s*(\d{1,2})(?:[:点时](\d{1,2}))?(半)?(?:分)?/);
     if (clockMatch && /[:点时]|半/.test(clockMatch[0])) {
-      let hour = Number(clockMatch[2]);
-      const minute = clockMatch[4] ? 30 : Number(clockMatch[3] || 0);
-      const period = clockMatch[1] || "";
+      var hour = Number(clockMatch[2]);
+      var minute = clockMatch[4] ? 30 : Number(clockMatch[3] || 0);
+      var period = clockMatch[1] || "";
       if ((period === "下午" || period === "晚上") && hour < 12) hour += 12;
       if (period === "中午" && hour < 11) hour += 12;
       if (period === "凌晨" && hour === 12) hour = 0;
@@ -1265,52 +293,27 @@
     } else {
       workingDate.setHours(now.getHours(), now.getMinutes(), 0, 0);
     }
-
     return {
-      date: formatDateInput(workingDate),
-      time: formatTimeInput(workingDate),
+      date: todayStr(workingDate),
+      time: nowTime(workingDate),
       dateText: dateText,
       timeText: timeText
     };
   }
-
-  function resolveWeekdayDate(prefix, weekdayText, now) {
-    const weekdayMap = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 0, 天: 0 };
-    const target = weekdayMap[weekdayText];
-    const date = new Date(now);
-    const current = date.getDay();
-    let diff = target - current;
-
-    if (prefix === "上周") {
-      diff -= 7;
-    } else if (prefix === "这周" || prefix === "本周") {
-      if (diff > 0) diff -= 7;
-    }
-
-    date.setDate(date.getDate() + diff);
-    return date;
-  }
-
   function inferCategory(text, type) {
     if (type === "income" && text.indexOf("工资") >= 0) return "工资";
     if (type === "income" && /(报销|退款|返现)/.test(text)) return "报销";
-
-    for (let index = 0; index < CATEGORY_KEYWORDS.length; index += 1) {
-      const item = CATEGORY_KEYWORDS[index];
-      if (item.words.some(function (word) { return text.toLowerCase().indexOf(word) >= 0; })) {
-        return item.category;
-      }
+    for (var index = 0; index < CATEGORY_KEYWORDS.length; index += 1) {
+      var item = CATEGORY_KEYWORDS[index];
+      if (item.words.some(function (word) { return text.toLowerCase().indexOf(word) >= 0; })) return item.category;
     }
-
     return "其他";
   }
-
   function extractPurpose(text, tokens) {
-    let cleaned = text;
+    var cleaned = text;
     [tokens.amountText, tokens.dateText, tokens.timeText].forEach(function (token) {
       if (token) cleaned = cleaned.replace(token, " ");
     });
-
     cleaned = cleaned
       .replace(/(今天|昨天|前天|明天|上周|这周|本周|上午|中午|下午|晚上|凌晨|早上)/g, " ")
       .replace(/(花了|用了|支出|付了|支付|买了|消费|交了|收入|赚了|收到|报销|退款|转入|转出|一共|总共)/g, " ")
@@ -1319,576 +322,656 @@
       .replace(/[,:]/g, " ")
       .replace(/\s+/g, " ")
       .trim();
-
     cleaned = cleaned.replace(/^[在把给跟和请]+/, "").trim();
     return cleaned || "未命名记录";
   }
-
-  async function handleSaveRecord(event) {
-    event.preventDefault();
-
-    if (state.isSavingRecord) return;
-    if (!state.currentUser || !state.supabase) {
-      setStatus("请先登录后再保存。", "warn");
-      return;
-    }
-
-    const amount = Number(refs.amount && refs.amount.value ? refs.amount.value : 0);
-    if (!amount || amount <= 0) {
-      setStatus("请输入有效金额。", "warn");
-      return;
-    }
-
-    const payload = {
-      entry_type: refs.type.value,
-      amount: amount,
-      occurred_on: refs.date.value || formatDateInput(new Date()),
-      occurred_time: refs.time.value || null,
-      category: refs.category.value,
-      account: refs.account ? refs.account.value : "其他",
-      purpose: String(refs.purpose.value || "").trim() || "未命名记录",
-      note: String(refs.note.value || "").trim() || null
-    };
-
-    state.isSavingRecord = true;
-    if (refs.saveBtn) refs.saveBtn.disabled = true;
-    setStatus("正在保存到云端账本…", "idle");
-
-    try {
-      let response;
-      if (state.editingId) {
-        response = await withTimeout(
-          state.supabase
-            .from(RECORDS_TABLE)
-            .update(payload)
-            .eq("id", state.editingId)
-            .eq("user_id", state.currentUser.id)
-            .select(LEDGER_SELECT_COLUMNS)
-            .single(),
-          12000,
-          "保存超时，请检查当前网络是否能访问 Supabase。"
-        );
-      } else {
-        response = await withTimeout(
-          state.supabase
-            .from(RECORDS_TABLE)
-            .insert(Object.assign({ user_id: state.currentUser.id }, payload))
-            .select(LEDGER_SELECT_COLUMNS)
-            .single(),
-          12000,
-          "保存超时，请检查当前网络是否能访问 Supabase。"
-        );
-      }
-
-      if (response.error) {
-        console.error(response.error);
-        setStatus("保存失败：" + response.error.message, "warn");
-        return;
-      }
-
-      if (response.data) {
-        upsertLocalRecord(mapRowToRecord(response.data));
-      } else {
-        await loadRecords({ reason: "save-fallback", silentStatus: true, force: true });
-      }
-
-      notifyRecordsChanged("save");
-      resetForm();
-      renderAll();
-      setStatus("记录已保存到云端账本。", "success");
-    } catch (error) {
-      console.error(error);
-      setStatus("保存失败：" + (error.message || error), "warn");
-    } finally {
-      state.isSavingRecord = false;
-      if (refs.saveBtn) refs.saveBtn.disabled = false;
-    }
-  }
-
-  function beginEdit(recordId) {
-    const record = state.records.find(function (item) { return item.id === recordId; });
-    if (!record) return;
-
-    state.editingId = recordId;
-    refs.type.value = record.type;
-    refs.amount.value = record.amount;
-    refs.date.value = record.date;
-    refs.time.value = record.time || "";
-    refs.category.value = record.category;
-    if (refs.account) refs.account.value = ACCOUNT_OPTIONS.indexOf(record.account) >= 0 ? record.account : "其他";
-    refs.purpose.value = record.purpose;
-    refs.note.value = record.note || "";
-    if (refs.quickInput) refs.quickInput.value = record.note || record.purpose;
-    if (refs.cancelEditBtn) refs.cancelEditBtn.classList.remove("hidden");
-    if (refs.saveBtn) refs.saveBtn.textContent = "保存修改";
-    setStatus("已载入这条记录，你可以修改后重新保存。", "success");
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-
-  function cancelEdit() {
-    resetForm();
-    setStatus("已取消编辑。", "idle");
-  }
-
-  async function deleteRecord(recordId) {
-    const target = state.records.find(function (item) { return item.id === recordId; });
-    if (!target || !state.supabase || !state.currentUser) return;
-
-    const ok = window.confirm('确认删除“' + target.purpose + '”吗？');
-    if (!ok) return;
-
-    try {
-      const response = await withTimeout(
-        state.supabase
-          .from(RECORDS_TABLE)
-          .delete()
-          .eq("id", recordId)
-          .eq("user_id", state.currentUser.id),
-        12000,
-        "删除超时，请检查当前网络是否能访问 Supabase。"
-      );
-
-      if (response.error) {
-        console.error(response.error);
-        setStatus("删除失败：" + response.error.message, "warn");
-        return;
-      }
-
-      removeLocalRecord(recordId);
-      notifyRecordsChanged("delete");
-      renderAll();
-      setStatus("记录已删除。", "success");
-    } catch (error) {
-      console.error(error);
-      setStatus("删除失败：" + (error.message || error), "warn");
-    }
-  }
-
-  function resetForm() {
-    state.editingId = null;
-    if (refs.form) refs.form.reset();
-    if (refs.quickInput) refs.quickInput.value = "";
-    populateCategoryOptions();
-    fillDefaultDateTime();
-    if (refs.type) refs.type.value = "expense";
-    if (refs.cancelEditBtn) refs.cancelEditBtn.classList.add("hidden");
-    if (refs.saveBtn) refs.saveBtn.textContent = "保存这笔记录";
-  }
-
-  function fillDefaultDateTime() {
-    if (!refs.date || !refs.time) return;
-    const now = new Date();
-    refs.date.value = formatDateInput(now);
-    refs.time.value = formatTimeInput(now);
-    if (refs.account) refs.account.value = "微信";
-    if (refs.category) refs.category.value = "餐饮";
-  }
-
-  async function seedDemoData() {
-    if (!state.supabase || !state.currentUser) {
-      setStatus("请先登录。", "warn");
-      return;
-    }
-
-    if (state.records.length) {
-      setStatus("当前账号已有真实数据，就不自动写入示例了。", "warn");
-      return;
-    }
-
-    const today = new Date();
-    const payload = [
-      {
-        user_id: state.currentUser.id,
-        entry_type: "expense",
-        amount: 28,
-        occurred_on: formatDateInput(today),
-        occurred_time: "08:30",
-        category: "餐饮",
-        account: "微信",
-        purpose: "早餐",
-        note: "豆浆和三明治"
-      },
-      {
-        user_id: state.currentUser.id,
-        entry_type: "expense",
-        amount: 56,
-        occurred_on: formatDateInput(addDays(today, -1)),
-        occurred_time: "19:20",
-        category: "交通",
-        account: "支付宝",
-        purpose: "打车回家",
-        note: "下雨天打车"
-      },
-      {
-        user_id: state.currentUser.id,
-        entry_type: "income",
-        amount: 520,
-        occurred_on: formatDateInput(addDays(today, -3)),
-        occurred_time: "10:10",
-        category: "报销",
-        account: "银行卡",
-        purpose: "项目报销",
-        note: "4 月物料报销"
-      },
-      {
-        user_id: state.currentUser.id,
-        entry_type: "expense",
-        amount: 168,
-        occurred_on: formatDateInput(addDays(today, -8)),
-        occurred_time: "15:00",
-        category: "学习",
-        account: "信用卡",
-        purpose: "买书",
-        note: "专业书和笔记本"
-      },
-      {
-        user_id: state.currentUser.id,
-        entry_type: "income",
-        amount: 9800,
-        occurred_on: formatDateInput(new Date(today.getFullYear(), today.getMonth(), 5)),
-        occurred_time: "09:00",
-        category: "工资",
-        account: "银行卡",
-        purpose: "工资入账",
-        note: "当月工资"
-      }
-    ];
-
-    try {
-      const response = await withTimeout(
-        state.supabase.from(RECORDS_TABLE).insert(payload),
-        12000,
-        "示例数据写入超时，请检查当前网络是否能访问 Supabase。"
-      );
-
-      if (response.error) {
-        console.error(response.error);
-        setStatus("示例数据写入失败：" + response.error.message, "warn");
-        return;
-      }
-
-      notifyRecordsChanged("seed");
-      await loadRecords({ reason: "seed", silentStatus: true, force: true });
-      setStatus("示例数据已写入当前账号。", "success");
-    } catch (error) {
-      console.error(error);
-      setStatus("示例数据写入失败：" + (error.message || error), "warn");
-    }
-  }
-
-  function exportCsv() {
-    if (!state.records.length) {
-      setStatus("当前没有可导出的记录。", "warn");
-      return;
-    }
-
-    const lines = [
-      ["id", "type", "amount", "date", "time", "category", "account", "purpose", "note"].join(",")
-    ];
-
-    state.records.forEach(function (record) {
-      lines.push([
-        csvEscape(record.id),
-        csvEscape(record.type),
-        csvEscape(record.amount),
-        csvEscape(record.date),
-        csvEscape(record.time || ""),
-        csvEscape(record.category),
-        csvEscape(record.account || ""),
-        csvEscape(record.purpose),
-        csvEscape(record.note || "")
-      ].join(","));
+  function parseNaturalLanguageEntry(rawText) {
+    var normalizedText = normalizeText(rawText);
+    var type = inferType(normalizedText);
+    var amountInfo = extractAmount(normalizedText);
+    var dateInfo = extractDateTime(normalizedText);
+    var category = inferCategory(normalizedText, type);
+    var purpose = extractPurpose(normalizedText, {
+      amountText: amountInfo.matchText,
+      dateText: dateInfo.dateText,
+      timeText: dateInfo.timeText
     });
-
-    downloadFile(APP_NAME + "-" + formatDateInput(new Date()) + ".csv", "text/csv;charset=utf-8;", "\ufeff" + lines.join("\n"));
-    setStatus("CSV 已导出。", "success");
-  }
-
-  function exportJsonBackup() {
-    if (!state.records.length) {
-      setStatus("当前没有可导出的记录。", "warn");
-      return;
-    }
-
-    downloadFile(
-      APP_NAME + "-backup-" + formatDateInput(new Date()) + ".json",
-      "application/json;charset=utf-8;",
-      JSON.stringify(state.records, null, 2)
-    );
-    setStatus("JSON 备份已导出。", "success");
-  }
-
-  async function importJsonBackup(event) {
-    const file = event.target.files && event.target.files[0];
-    if (!file || !state.supabase || !state.currentUser) return;
-
-    const reader = new FileReader();
-    reader.onload = async function () {
-      try {
-        const parsed = JSON.parse(String(reader.result || "[]"));
-        if (!Array.isArray(parsed)) throw new Error("文件内容不是数组");
-
-        const payload = parsed.map(normalizeImportedRecord).filter(Boolean).map(function (record) {
-          return {
-            user_id: state.currentUser.id,
-            entry_type: record.type,
-            amount: Number(record.amount || 0),
-            occurred_on: record.date,
-            occurred_time: record.time || null,
-            category: record.category,
-            account: record.account,
-            purpose: record.purpose,
-            note: record.note || null
-          };
-        });
-
-        if (!payload.length) {
-          setStatus("文件里没有可导入的数据。", "warn");
-          return;
-        }
-
-        const response = await withTimeout(
-          state.supabase.from(RECORDS_TABLE).insert(payload),
-          12000,
-          "导入超时，请检查当前网络是否能访问 Supabase。"
-        );
-
-        if (response.error) {
-          console.error(response.error);
-          setStatus("导入失败：" + response.error.message, "warn");
-          return;
-        }
-
-        notifyRecordsChanged("import");
-        await loadRecords({ reason: "import", silentStatus: true, force: true });
-        setStatus("JSON 已导入到云端账本。", "success");
-      } catch (error) {
-        console.error(error);
-        setStatus("导入失败，请确认文件格式正确。", "warn");
-      } finally {
-        event.target.value = "";
-      }
-    };
-    reader.readAsText(file, "utf-8");
-  }
-
-  function normalizeImportedRecord(item) {
-    if (!item || typeof item !== "object") return null;
     return {
-      type: item.type === "income" ? "income" : "expense",
-      amount: Number(item.amount || 0),
-      date: String(item.date || formatDateInput(new Date())),
-      time: String(item.time || ""),
-      category: CATEGORY_OPTIONS.indexOf(item.category) >= 0 ? item.category : "其他",
-      account: ACCOUNT_OPTIONS.indexOf(item.account) >= 0 ? item.account : "其他",
-      purpose: String(item.purpose || "未命名记录"),
-      note: String(item.note || "")
+      type: type, amount: amountInfo.amount, category: category, purpose: purpose,
+      note: rawText, date: dateInfo.date, time: dateInfo.time
     };
   }
 
-  async function clearAllRecords() {
-    if (!state.records.length) {
-      setStatus("当前没有数据可清空。", "warn");
+  function setAnalyzeStatus(msg, kind) {
+    var el = $("analyzeStatus");
+    el.textContent = msg;
+    el.className = "analyze-status" + (msg ? " show " + (kind || "ok") : "");
+  }
+
+  function buildAnnotations(rawText, parsed) {
+    var found = [];
+    function add(start, end, kind, label, priority) {
+      if (start < 0 || end <= start) return;
+      found.push({ start: start, end: end, kind: kind, label: label, priority: priority });
+    }
+
+    // 金额：按云端同样的显式模式，只框数字部分
+    if (parsed.amount != null) {
+      var amountPatterns = [
+        /([0-9]+(?:\.[0-9]{1,2})?)\s*(?:元|块钱|块|人民币)/gi,
+        /(?:花了|用了|支出|付了|支付|买了|消费|交了|收入|赚了|收到|报销|退款|转入|转出)\s*([0-9]+(?:\.[0-9]{1,2})?)/gi,
+        /¥\s*([0-9]+(?:\.[0-9]{1,2})?)/gi
+      ];
+      var amountSpan = null;
+      amountPatterns.forEach(function (re) {
+        if (amountSpan) return;
+        var matches = Array.from(rawText.matchAll(re));
+        for (var i = 0; i < matches.length; i += 1) {
+          if (Number(matches[i][1]) === Number(parsed.amount)) {
+            var pos = matches[i].index + matches[i][0].indexOf(matches[i][1]);
+            amountSpan = { start: pos, end: pos + matches[i][1].length };
+            break;
+          }
+        }
+      });
+      if (!amountSpan) {
+        var nums = Array.from(rawText.matchAll(/\d+(?:\.\d{1,2})?/g));
+        for (var j = 0; j < nums.length; j += 1) {
+          if (Number(nums[j][0]) === Number(parsed.amount)) {
+            amountSpan = { start: nums[j].index, end: nums[j].index + nums[j][0].length };
+            break;
+          }
+        }
+      }
+      if (amountSpan) add(amountSpan.start, amountSpan.end, "amount", "金额", 4);
+    }
+
+    // 时间：日期、相对日、星期与时段词
+    var timeRe = /(今天|昨天|昨日|前天|明天|\d{4}[年/-]\d{1,2}[月/-]\d{1,2}日?|\d{1,2}[月/-]\d{1,2}日?|(?:上周|这周|本周)[一二三四五六日天]|周[一二三四五六日天]|上午|中午|下午|晚上|早上|凌晨|\d{1,2}[:点时]\d{1,2}(?:半|分)?|\d{1,2}点半)/g;
+    Array.from(rawText.matchAll(timeRe)).forEach(function (m) {
+      add(m.index, m.index + m[0].length, "time", "时间", 3);
+    });
+
+    // 用途：多段时取信息量最大的一段，避免把「花」这类动词框进去
+    if (parsed.purpose && parsed.purpose !== "未命名记录") {
+      var parts = parsed.purpose.split(/\s+/).filter(Boolean);
+      var purposeText = parts.sort(function (a, b) { return b.length - a.length; })[0] || parsed.purpose;
+      var p = rawText.indexOf(purposeText);
+      if (p >= 0) add(p, p + purposeText.length, "purpose", "用途", 2);
+    }
+
+    // 分类命中词（不与更高优先级片段重叠）
+    for (var c = 0; c < CATEGORY_KEYWORDS.length; c += 1) {
+      var hit = CATEGORY_KEYWORDS[c].words.find(function (w) { return rawText.toLowerCase().indexOf(w.toLowerCase()) >= 0; });
+      if (hit) {
+        var ci = rawText.toLowerCase().indexOf(hit.toLowerCase());
+        add(ci, ci + hit.length, "category", "分类", 1);
+        break;
+      }
+    }
+
+    // 同类相邻片段合并（如「昨天 中午」）
+    found.sort(function (a, b) { return a.start - b.start || b.priority - a.priority; });
+    var merged = [];
+    found.forEach(function (s) {
+      var prev = merged[merged.length - 1];
+      if (prev && prev.kind === s.kind && s.start <= prev.end + 2) {
+        prev.end = Math.max(prev.end, s.end);
+      } else {
+        merged.push({ start: s.start, end: s.end, kind: s.kind, label: s.label, priority: s.priority });
+      }
+    });
+
+    // 去重叠：按优先级高者优先
+    merged.sort(function (a, b) { return b.priority - a.priority || a.start - b.start; });
+    var kept = [];
+    merged.forEach(function (s) {
+      if (!kept.some(function (k) { return s.start < k.end && k.start < s.end; })) kept.push(s);
+    });
+    return kept.sort(function (a, b) { return a.start - b.start; });
+  }
+
+  function renderAnnotations(rawText, parsed) {
+    var el = $("annotated");
+    var spans = buildAnnotations(rawText, parsed);
+    if (!spans.length) { el.classList.remove("show"); el.innerHTML = ""; return; }
+    var html = "", cursor = 0;
+    spans.forEach(function (s) {
+      if (s.start > cursor) html += '<span class="ann-text">' + escapeHtml(rawText.slice(cursor, s.start)) + '</span>';
+      var cls = "ann ann-" + s.kind + (s.kind === "amount" && parsed.type === "income" ? " income" : "");
+      html += '<span class="' + cls + '"><span class="ann-word">' + escapeHtml(rawText.slice(s.start, s.end)) +
+        '</span><span class="ann-label">' + s.label + '</span></span>';
+      cursor = s.end;
+    });
+    if (cursor < rawText.length) html += '<span class="ann-text">' + escapeHtml(rawText.slice(cursor)) + '</span>';
+    el.innerHTML = html;
+    el.classList.add("show");
+  }
+
+  function handleAnalyze() {
+    var rawText = String($("quickInput").value || "").trim();
+    if (!rawText) {
+      $("annotated").classList.remove("show");
+      setAnalyzeStatus("先输入一句话，再自动识别。", "warn");
       return;
     }
-
-    const ok = window.confirm("确认清空当前账号的全部云端账本数据吗？这个操作不可撤销。");
-    if (!ok || !state.supabase || !state.currentUser) return;
-
-    try {
-      const response = await withTimeout(
-        state.supabase
-          .from(RECORDS_TABLE)
-          .delete()
-          .eq("user_id", state.currentUser.id),
-        12000,
-        "清空超时，请检查当前网络是否能访问 Supabase。"
-      );
-
-      if (response.error) {
-        console.error(response.error);
-        setStatus("清空失败：" + response.error.message, "warn");
-        return;
-      }
-
-      state.records = [];
-      notifyRecordsChanged("clear-all");
-      renderAll();
-      resetForm();
-      setStatus("当前账号的全部云端数据已清空。", "success");
-    } catch (error) {
-      console.error(error);
-      setStatus("清空失败：" + (error.message || error), "warn");
+    var parsed = parseNaturalLanguageEntry(rawText);
+    state.entryType = parsed.type;
+    $("amountInput").value = parsed.amount != null ? parsed.amount : "";
+    $("dateInput").value = parsed.date;
+    $("timeInput").value = parsed.time;
+    state.category = parsed.category;
+    $("purposeInput").value = parsed.purpose;
+    $("noteInput").value = parsed.note;
+    renderAdd();
+    renderAnnotations(rawText, parsed);
+    if (!parsed.amount) {
+      setAnalyzeStatus("已识别大部分字段，但金额没有识别出来，请手动补一下。", "warn");
+      $("amountInput").focus();
+      return;
     }
+    setAnalyzeStatus("已填入下方表单，可直接保存或继续微调。", "ok");
   }
 
-  function upsertLocalRecord(record) {
-    const next = state.records.filter(function (item) {
-      return item.id !== record.id;
+  function renderAdd() {
+    var cats = state.entryType === "expense" ? EXPENSE_CATS : INCOME_CATS;
+    if (cats.indexOf(state.category) < 0) state.category = cats[0];
+    $("amountLabel").textContent = state.entryType === "expense" ? "支出金额" : "收入金额";
+    document.querySelectorAll(".segment button").forEach(function (b) {
+      var on = b.dataset.type === state.entryType;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
     });
-    next.push(record);
-    state.records = sortRecords(next);
-  }
-
-  function removeLocalRecord(recordId) {
-    state.records = state.records.filter(function (item) {
-      return item.id !== recordId;
-    });
-  }
-
-  function populateCategoryOptions() {
-    if (!refs.category) return;
-    refs.category.innerHTML = CATEGORY_OPTIONS.map(function (item) {
-      return '<option value="' + escapeHtml(item) + '">' + escapeHtml(item) + '</option>';
+    $("catGrid").innerHTML = cats.map(function (c) {
+      return '<button class="cat' + (c === state.category ? " active" : "") + '" type="button" data-cat="' + c + '">' +
+        '<svg><use href="#' + (CAT_ICON[c] || "i-tag") + '"/></svg><span>' + c + '</span></button>';
+    }).join("");
+    $("accountRow").innerHTML = ACCOUNTS.map(function (a) {
+      return '<button class="chip' + (a === state.account ? " active" : "") + '" type="button" data-account="' + a + '">' + a + '</button>';
     }).join("");
   }
 
-  function setStatus(message, tone) {
-    if (!refs.formStatus) return;
-    refs.formStatus.textContent = message;
-    refs.formStatus.className = "status-card";
-    refs.formStatus.classList.add("status-" + (tone || "idle"));
-  }
-
-  function setAuthStatus(message, tone) {
-    if (!refs.authStatus) return;
-    refs.authStatus.textContent = message;
-    refs.authStatus.className = "status-card";
-    refs.authStatus.classList.add("status-" + (tone || "idle"));
-  }
-
-  function withTimeout(promise, timeoutMs, message) {
-    let timeoutId;
-    return Promise.race([
-      promise,
-      new Promise(function (_, reject) {
-        timeoutId = window.setTimeout(function () {
-          reject(new Error(message));
-        }, timeoutMs);
-      })
-    ]).finally(function () {
-      if (timeoutId) window.clearTimeout(timeoutId);
-    });
-  }
-
-  function sortRecords(records) {
-    return records.slice().sort(function (a, b) {
-      const left = a.date + "T" + (a.time || "00:00");
-      const right = b.date + "T" + (b.time || "00:00");
-      return right.localeCompare(left);
-    });
-  }
-
-  function sumAmounts(records) {
-    return records.reduce(function (sum, record) {
-      return sum + Number(record.amount || 0);
-    }, 0);
-  }
-
-  function parseDateInput(value) {
-    const parts = String(value).split("-").map(Number);
-    return new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1);
-  }
-
-  function getStartOfWeek(date) {
-    const next = new Date(date);
-    const day = next.getDay();
-    const diff = day === 0 ? -6 : 1 - day;
-    next.setHours(0, 0, 0, 0);
-    next.setDate(next.getDate() + diff);
-    return next;
-  }
-
-  function getStartOfMonth(date) {
-    return new Date(date.getFullYear(), date.getMonth(), 1);
-  }
-
-  function getEndOfMonth(date) {
-    return new Date(date.getFullYear(), date.getMonth() + 1, 0);
-  }
-
-  function getDaysInMonth(date) {
-    return getEndOfMonth(date).getDate();
-  }
-
-  function addDays(date, offset) {
-    const next = new Date(date);
-    next.setDate(next.getDate() + offset);
-    return next;
-  }
-
-  function addMonths(date, offset) {
-    return new Date(date.getFullYear(), date.getMonth() + offset, 1);
-  }
-
-  function isRecordInRange(record, startDate, endDate) {
-    const current = parseDateInput(record.date);
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    start.setHours(0, 0, 0, 0);
-    end.setHours(23, 59, 59, 999);
-    return current >= start && current <= end;
-  }
-
-  function formatDateInput(date) {
-    return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("-");
-  }
-
-  function formatTimeInput(date) {
-    return [String(date.getHours()).padStart(2, "0"), String(date.getMinutes()).padStart(2, "0")].join(":");
-  }
-
-  function formatMonthKey(date) {
-    return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0");
-  }
-
-  function formatFriendlyDate(date) {
-    return date.getMonth() + 1 + "月" + date.getDate() + "日";
-  }
-
-  function formatMonthLabel(date) {
-    return date.getFullYear() + "年" + (date.getMonth() + 1) + "月";
-  }
-
-  function formatDayBucketLabel(date, includeWeekday) {
-    const weekdays = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-    if (includeWeekday) {
-      return weekdays[date.getDay()] + " · " + (date.getMonth() + 1) + "/" + date.getDate();
+  function renderWeek() {
+    var start = addDays(startOfWeek(new Date()), state.weekOffset * 7);
+    var days = [];
+    for (var i = 0; i < 7; i++) {
+      var d = addDays(start, i), k = dateKey(d);
+      var rows = state.records.filter(function (r) { return r.occurred_on === k; });
+      days.push({ d: d, inc: sum(rows,"income"), exp: sum(rows,"expense") });
     }
-    return (date.getMonth() + 1) + "/" + date.getDate() + " · " + weekdays[date.getDay()];
+    var inc = days.reduce(function (a,x){return a+x.inc;},0);
+    var exp = days.reduce(function (a,x){return a+x.exp;},0);
+    $("weekLabel").textContent = (start.getMonth()+1) + "月" + start.getDate() + "日 – " + (addDays(start,6).getMonth()+1) + "月" + addDays(start,6).getDate() + "日";
+    $("weekIncome").textContent = "+¥" + money(inc);
+    $("weekExpense").textContent = "−¥" + money(exp);
+    $("weekBalance").textContent = "¥" + money(inc - exp);
+    $("weekDailyNote").textContent = "日均支出 ¥" + money(exp / 7);
+    var max = Math.max(1, Math.max.apply(null, days.map(function (x){return Math.max(x.inc,x.exp);})));
+    $("weekChart").innerHTML = days.map(function (x, idx) {
+      return '<div class="chart-col"><div class="chart-bars">' +
+        (x.inc > 0 ? '<i class="bi" style="height:' + Math.round(x.inc/max*100) + '%"></i>' : '') +
+        (x.exp > 0 ? '<i class="bo" style="height:' + Math.round(x.exp/max*100) + '%"></i>' : '') + '</div>' +
+        '<span class="chart-label">' + "一二三四五六日"[idx] + '</span></div>';
+    }).join("");
+    var weekRows = state.records.filter(function (r) {
+      return r.occurred_on >= dateKey(start) && r.occurred_on <= dateKey(addDays(start,6));
+    });
+    renderRank("weekRank", byCategory(weekRows, "expense"), exp, "out");
   }
 
-  function formatCurrency(value) {
-    return new Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" }).format(Number(value || 0));
+  function renderMonth() {
+    var now = new Date();
+    var first = new Date(now.getFullYear(), now.getMonth() + state.monthOffset, 1);
+    var ym = first.getFullYear() + "-" + String(first.getMonth()+1).padStart(2,"0");
+    var rows = state.records.filter(function (r) { return String(r.occurred_on).slice(0,7) === ym; });
+    var inc = sum(rows, "income"), exp = sum(rows, "expense");
+    $("monthLabel").textContent = first.getFullYear() + "年" + (first.getMonth()+1) + "月";
+    $("monthIncome").textContent = "+¥" + money(inc);
+    $("monthExpense").textContent = "−¥" + money(exp);
+    $("monthBalance").textContent = "¥" + money(inc - exp);
+    $("monthWeekNote").textContent = "共 " + rows.length + " 笔";
+    // 按周分桶
+    var buckets = [[],[],[],[],[]], start = first;
+    rows.forEach(function (r) {
+      var idx = Math.min(4, Math.floor((parseDate(r.occurred_on).getDate() - 1) / 7));
+      buckets[idx].push(r);
+    });
+    var max = Math.max(1, Math.max.apply(null, buckets.map(function (b){return Math.max(sum(b,"income"), sum(b,"expense"));})));
+    $("monthChart").innerHTML = buckets.map(function (b, i) {
+      var bi = sum(b,"income"), bo = sum(b,"expense");
+      return '<div class="chart-col"><div class="chart-bars">' +
+        (bi > 0 ? '<i class="bi" style="height:' + Math.round(bi/max*100) + '%"></i>' : '') +
+        (bo > 0 ? '<i class="bo" style="height:' + Math.round(bo/max*100) + '%"></i>' : '') + '</div>' +
+        '<span class="chart-label">第' + (i+1) + '周</span></div>';
+    }).join("");
+    renderRank("monthRank", byCategory(rows, "expense"), exp, "out");
   }
 
-  function formatCompactCurrency(value) {
-    const amount = Number(value || 0);
-    if (amount >= 10000) return (amount / 10000).toFixed(1) + "万";
-    if (amount >= 1000) return (amount / 1000).toFixed(1) + "k";
-    return String(Math.round(amount));
+  function renderRank(el, list, total, kind) {
+    if (!list.length) { $(el).innerHTML = '<div class="empty" style="padding:16px 0">这段时间还没有支出</div>'; return; }
+    $(el).innerHTML = list.slice(0, 5).map(function (x) {
+      var pct = total ? Math.round(x.value / total * 100) : 0;
+      return '<div class="rank-row"><span class="rank-name">' + escapeHtml(x.name) + '</span>' +
+        '<span class="rank-track"><span class="rank-fill ' + kind + '" style="display:block;width:' + Math.max(3,pct) + '%"></span></span>' +
+        '<span class="rank-val num">¥' + money(x.value) + '</span></div>';
+    }).join("");
+  }
+
+  function renderAll() {
+    renderHome(); renderAdd(); renderWeek(); renderMonth();
+  }
+
+  var VIEW_NAMES = ["add", "home", "weekly", "monthly"];
+  var VIEW_KEY = "cloud-ledger-mobile-view";
+
+  function rememberView(name) {
+    try { sessionStorage.setItem(VIEW_KEY, name); } catch (_e) {}
+    try {
+      if (window.history && history.replaceState) {
+        history.replaceState(null, "", location.pathname + location.search + "#" + name);
+      } else {
+        location.hash = name;
+      }
+    } catch (_e) {
+      try { location.hash = name; } catch (__e) {}
+    }
+  }
+
+  function readView() {
+    var q = new URLSearchParams(location.search).get("view");
+    if (VIEW_NAMES.indexOf(q) >= 0) return q;
+    try {
+      var saved = sessionStorage.getItem(VIEW_KEY);
+      if (VIEW_NAMES.indexOf(saved) >= 0) return saved;
+    } catch (_e) {}
+    var hash = (location.hash || "").replace(/^#/, "");
+    if (VIEW_NAMES.indexOf(hash) >= 0) return hash;
+    return "add";
+  }
+
+  function switchView(name) {
+    if (VIEW_NAMES.indexOf(name) < 0) name = "add";
+    state.view = name;
+    rememberView(name);
+    document.querySelectorAll(".view").forEach(function (v) { v.classList.toggle("active", v.id === "view-" + name); });
+    document.querySelectorAll(".tab").forEach(function (t) { t.classList.toggle("active", t.dataset.view === name); });
+    $("saveBar").classList.toggle("show", name === "add");
+    $("viewport").scrollTop = 0;
+    if (name === "home") renderHome();
+    if (name === "weekly") renderWeek();
+    if (name === "monthly") renderMonth();
+  }
+
+  function renderAuthButton() {
+    var btn = $("authBtn");
+    if (state.userEmail) {
+      var initial = state.userEmail.slice(0, 1).toUpperCase();
+      btn.classList.remove("secondary");
+      btn.innerHTML = '<span class="dot"></span><span class="avatar">' + escapeHtml(initial) + '</span><span>已登录</span>';
+      btn.setAttribute("aria-label", "账号：" + state.userEmail + "，点击查看或退出");
+    } else {
+      btn.classList.add("secondary");
+      btn.innerHTML = '<svg style="width:14px;height:14px"><use href="#i-people"/></svg><span>登录</span>';
+      btn.setAttribute("aria-label", "登录或注册账号");
+    }
+  }
+
+  function openAuthSheet() {
+    $("authError").textContent = "";
+    if (state.userEmail) {
+      $("authSheetTitle").textContent = "当前账号";
+      $("authSheetDesc").textContent = "账本与云端同步，退出后可重新登录。";
+      $("authLoginBlock").style.display = "none";
+      $("authAccountBlock").style.display = "";
+      $("accountMeta").innerHTML = "<strong>" + escapeHtml(state.userEmail) + "</strong>" +
+        "当前账本共 " + state.records.length + " 笔记录";
+    } else {
+      renderAuthForm();
+      $("authLoginBlock").style.display = "";
+      $("authAccountBlock").style.display = "none";
+    }
+    $("authMask").classList.add("show");
+  }
+  function closeAuthSheet() { $("authMask").classList.remove("show"); }
+  function renderAuthForm() {
+    var reg = state.authMode === "register";
+    $("authSheetTitle").textContent = reg ? "创建账号" : "登录云朵账本";
+    $("authSheetDesc").textContent = reg ? "注册后即可拥有自己的云端账本。" : "登录后可同步你的云端账本。";
+    $("authSubmit").textContent = reg ? "注册并登录" : "登录";
+    $("authSwitch").textContent = reg ? "已有账号？去登录" : "还没有账号？注册新账号";
+  }
+
+  function escapeHtml(s) {
+    return String(s || "").replace(/[&<>"']/g, function (c) {
+      return { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c];
+    });
+  }
+
+  async function loadRecords() {
+    try {
+      if (sb) {
+        var s = await sb.auth.getSession();
+        if (s.data && s.data.session) {
+          state.userId = s.data.session.user.id;
+          state.userEmail = s.data.session.user.email || "已登录用户";
+          var res = await sb.from("natural_ledger_records").select("id, user_id, entry_type, amount, occurred_on, occurred_time, category, account, purpose, note, created_at, updated_at");
+          state.records = (!res.error && res.data) ? res.data : [];
+          setupRealtime();
+        } else {
+          state.userId = null;
+          state.userEmail = null;
+          state.records = [];
+        }
+      } else {
+        state.userId = "demo";
+        state.userEmail = "demo@cloud.local";
+        state.records = fallbackRecords();
+      }
+    } catch (_e) {
+      state.userId = null;
+      state.userEmail = null;
+      state.records = [];
+    }
+    renderAuthButton();
+    renderAll();
+  }
+
+  function setupRealtime() {
+    if (!sb || state.realtimeReady) return;
+    state.realtimeReady = true;
+    var channel = sb.channel("cloud-ledger-sync")
+      .on("postgres_changes", { event: "*", schema: "public", table: "natural_ledger_records" }, function () {
+        loadRecords();
+      })
+      .subscribe();
+    window.addEventListener("storage", function (e) {
+      if (e.key === "cloud-ledger-reload-v1") loadRecords();
+    });
+    if (sb.auth && sb.auth.onAuthStateChange) {
+      sb.auth.onAuthStateChange(function (event) {
+        if (event === "SIGNED_IN" || event === "SIGNED_OUT") loadRecords();
+      });
+    }
   }
 
   function csvEscape(value) {
-    return '"' + String(value).replace(/"/g, '""') + '"';
+    return '"' + String(value == null ? "" : value).replace(/"/g, '""') + '"';
   }
-
   function downloadFile(filename, mimeType, content) {
-    const blob = new Blob([content], { type: mimeType });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = filename;
-    anchor.click();
-    URL.revokeObjectURL(url);
+    var blob = new Blob([content], { type: mimeType });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+  function stamp() {
+    return todayStr() + "-" + nowTime().replace(":", "");
+  }
+  function exportCsv() {
+    if (!state.records.length) { toast("当前没有可导出的记录"); return; }
+    var head = ["日期", "时间", "类型", "金额", "分类", "账户", "用途", "备注"];
+    var rows = state.records.slice().sort(function (a, b) {
+      return String(b.occurred_on).localeCompare(String(a.occurred_on));
+    }).map(function (r) {
+      return [r.occurred_on, r.occurred_time || "", r.entry_type === "income" ? "收入" : "支出",
+        Number(r.amount).toFixed(2), r.category, r.account || "", r.purpose, r.note || ""].map(csvEscape).join(",");
+    });
+    downloadFile("云朵账本-" + stamp() + ".csv", "text/csv;charset=utf-8", "\ufeff" + head.map(csvEscape).join(",") + "\n" + rows.join("\n"));
+    toast("CSV 已导出");
+  }
+  function exportJson() {
+    if (!state.records.length) { toast("当前没有可导出的记录"); return; }
+    downloadFile("云朵账本备份-" + stamp() + ".json", "application/json;charset=utf-8", JSON.stringify(state.records, null, 2));
+    toast("JSON 备份已导出");
+  }
+  async function importJson(file) {
+    if (!file || !state.userId) return;
+    try {
+      var text = await file.text();
+      var parsed = JSON.parse(text);
+      var rows = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.records) ? parsed.records : []);
+      if (!rows.length) { toast("文件里没有可导入的数据"); return; }
+      var items = rows.filter(function (r) {
+        return r && Number(r.amount) > 0 && (r.entry_type === "expense" || r.entry_type === "income");
+      }).map(function (r) {
+        return {
+          user_id: state.userId,
+          entry_type: r.entry_type,
+          amount: Math.round(Number(r.amount) * 100) / 100,
+          occurred_on: r.occurred_on || todayStr(),
+          occurred_time: r.occurred_time || null,
+          category: r.category || "其他",
+          account: r.account || "其他",
+          purpose: r.purpose || "未命名记录",
+          note: r.note || null
+        };
+      });
+      if (!items.length) { toast("没有有效记录可导入"); return; }
+      var res = await sb.from("natural_ledger_records").insert(items);
+      if (res.error) throw res.error;
+      toast("已导入 " + items.length + " 笔记录");
+      await loadRecords();
+    } catch (err) {
+      toast("导入失败：" + (err && err.message ? err.message : "请检查文件格式"));
+    }
   }
 
-  function escapeHtml(value) {
-    return String(value)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/\"/g, "&quot;")
-      .replace(/'/g, "&#39;");
+  function renderEditState() {
+    var editing = !!state.editingId;
+    $("editBar").style.display = editing ? "" : "none";
+    $("saveBtn").textContent = editing ? "保存修改" : "保存这一笔";
   }
+  function startEdit(record) {
+    state.editingId = record.id;
+    state.entryType = record.entry_type === "income" ? "income" : "expense";
+    state.category = record.category || "其他";
+    state.account = record.account || "微信";
+    $("quickInput").value = "";
+    $("annotated").classList.remove("show");
+    setAnalyzeStatus("");
+    $("amountInput").value = record.amount;
+    $("dateInput").value = record.occurred_on || todayStr();
+    $("timeInput").value = record.occurred_time || nowTime();
+    $("purposeInput").value = record.purpose || "";
+    $("noteInput").value = record.note || "";
+    renderAdd();
+    renderEditState();
+    switchView("add");
+    $("amountInput").focus();
+  }
+  function clearEdit() {
+    state.editingId = null;
+    renderEditState();
+  }
+
+  async function saveRecord() {
+    if (!state.userId) { toast("请先登录再记账"); openAuthSheet(); return; }
+    var amount = Number(String($("amountInput").value).trim());
+    var purpose = $("purposeInput").value.trim() || state.category;
+    if (!amount || amount <= 0) { toast("先填一个大于 0 的金额"); $("amountInput").focus(); return; }
+    var payload = {
+      user_id: state.userId,
+      entry_type: state.entryType,
+      amount: Math.round(amount * 100) / 100,
+      occurred_on: $("dateInput").value || todayStr(),
+      occurred_time: $("timeInput").value || nowTime(),
+      category: state.category,
+      account: state.account,
+      purpose: purpose,
+      note: $("noteInput").value.trim()
+    };
+    var editingId = state.editingId;
+    $("saveBtn").disabled = true;
+    try {
+      if (sb) {
+        var res = editingId
+          ? await sb.from("natural_ledger_records").update(payload).eq("id", editingId).eq("user_id", state.userId)
+          : await sb.from("natural_ledger_records").insert(payload);
+        if (res.error) throw res.error;
+      } else if (editingId) {
+        state.records = state.records.map(function (r) { return r.id === editingId ? Object.assign({}, r, payload) : r; });
+      } else {
+        payload.id = "local-" + Date.now();
+        state.records.unshift(payload);
+      }
+      $("quickInput").value = "";
+      $("amountInput").value = "";
+      $("purposeInput").value = "";
+      $("noteInput").value = "";
+      $("dateInput").value = todayStr();
+      $("timeInput").value = nowTime();
+      $("annotated").classList.remove("show");
+      setAnalyzeStatus("");
+      clearEdit();
+      toast((editingId ? "已修改 " : "已记下 ") + (state.entryType === "income" ? "+" : "−") + "¥" + money(payload.amount));
+      await loadRecords();
+    } catch (err) {
+      toast("保存失败：" + (err && err.message ? err.message : "请重试"));
+    } finally {
+      $("saveBtn").disabled = false;
+    }
+  }
+
+  // 事件绑定
+  document.querySelectorAll(".tab").forEach(function (t) {
+    t.addEventListener("click", function () { switchView(t.dataset.view); });
+  });
+  $("authBtn").addEventListener("click", openAuthSheet);
+  $("authMask").addEventListener("click", function (e) { if (e.target === $("authMask")) closeAuthSheet(); });
+  $("authCloseBtn").addEventListener("click", closeAuthSheet);
+  $("authSwitch").addEventListener("click", function () {
+    state.authMode = state.authMode === "login" ? "register" : "login";
+    $("authError").textContent = "";
+    renderAuthForm();
+  });
+  $("authSubmit").addEventListener("click", async function () {
+    var email = $("loginEmail").value.trim().toLowerCase();
+    var password = $("loginPassword").value;
+    if (!email || password.length < 6) { $("authError").textContent = "请填写邮箱和至少 6 位密码"; return; }
+    if (!sb) { $("authError").textContent = "本地服务未连接"; return; }
+    $("authSubmit").disabled = true;
+    try {
+      var res = state.authMode === "register"
+        ? await sb.auth.signUp({ email: email, password: password })
+        : await sb.auth.signInWithPassword({ email: email, password: password });
+      if (res.error) { $("authError").textContent = res.error.message || "操作失败"; return; }
+      closeAuthSheet();
+      toast(state.authMode === "register" ? "账号创建成功" : "登录成功");
+      await loadRecords();
+    } finally { $("authSubmit").disabled = false; }
+  });
+  $("authLogoutBtn").addEventListener("click", async function () {
+    if (sb) await sb.auth.signOut();
+    state.userId = null;
+    state.userEmail = null;
+    state.records = [];
+    clearEdit();
+    closeAuthSheet();
+    renderAuthButton();
+    renderAll();
+    toast("已退出登录");
+  });
+  $("syncRefreshBtn").addEventListener("click", async function () {
+    closeAuthSheet();
+    toast("正在刷新…");
+    await loadRecords();
+  });
+  $("exportCsvBtn").addEventListener("click", exportCsv);
+  $("exportJsonBtn").addEventListener("click", exportJson);
+  $("importJsonBtn").addEventListener("click", function () { $("importFile").click(); });
+  $("importFile").addEventListener("change", function (e) {
+    var file = e.target.files && e.target.files[0];
+    if (file) importJson(file);
+    e.target.value = "";
+  });
+  $("analyzeBtn").addEventListener("click", handleAnalyze);
+  $("quickInput").addEventListener("input", function () {
+    $("annotated").classList.remove("show");
+    setAnalyzeStatus("");
+  });
+  document.querySelectorAll(".segment button").forEach(function (b) {
+    b.addEventListener("click", function () {
+      state.entryType = b.dataset.type;
+      setAnalyzeStatus("");
+      renderAdd();
+    });
+  });
+  $("quickAmounts").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-v]");
+    if (!b) return;
+    var cur = Number($("amountInput").value) || 0;
+    $("amountInput").value = String(Math.round((cur + Number(b.dataset.v)) * 100) / 100);
+  });
+  $("catGrid").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-cat]");
+    if (b) { state.category = b.dataset.cat; renderAdd(); }
+  });
+  $("accountRow").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-account]");
+    if (b) { state.account = b.dataset.account; renderAdd(); }
+  });
+  $("saveBtn").addEventListener("click", saveRecord);
+  $("amountInput").addEventListener("keydown", function (e) {
+    if (/^[0-9.]$/.test(e.key) || e.key === "Backspace" || e.key === "Delete") return;
+    if (e.key === "Enter") { e.preventDefault(); saveRecord(); }
+  });
+
+  $("weekPrev").addEventListener("click", function () { state.weekOffset--; renderWeek(); });
+  $("weekNext").addEventListener("click", function () { state.weekOffset++; renderWeek(); });
+  $("monthPrev").addEventListener("click", function () { state.monthOffset--; renderMonth(); });
+  $("monthNext").addEventListener("click", function () { state.monthOffset++; renderMonth(); });
+
+  $("homeRecords").addEventListener("click", function (e) {
+    var row = e.target.closest("button[data-id]");
+    if (!row) return;
+    var rec = state.records.filter(function (r) { return String(r.id) === row.dataset.id; })[0];
+    if (!rec) return;
+    state.pendingDelete = rec.id;
+    state.pendingRecord = rec;
+    $("sheetTitle").textContent = (rec.purpose || rec.category) + " · " + (rec.entry_type === "income" ? "+" : "−") + "¥" + money(rec.amount);
+    $("sheetDesc").textContent = rec.occurred_on + " " + (rec.occurred_time || "") + " · " + rec.category + " · " + (rec.account || "未指定");
+    $("sheetCancel").textContent = "取消";
+    $("sheetDelete").textContent = "删除这笔";
+    $("sheetMask").classList.add("show");
+  });
+  $("sheetCancel").addEventListener("click", function () { $("sheetMask").classList.remove("show"); state.pendingDelete = null; state.pendingRecord = null; });
+  $("sheetMask").addEventListener("click", function (e) { if (e.target === $("sheetMask")) $("sheetCancel").click(); });
+  $("sheetEdit").addEventListener("click", function () {
+    var rec = state.pendingRecord;
+    $("sheetMask").classList.remove("show");
+    state.pendingDelete = null;
+    state.pendingRecord = null;
+    if (rec) startEdit(rec);
+  });
+  $("cancelEditBtn").addEventListener("click", clearEdit);
+  $("sheetDelete").addEventListener("click", async function () {
+    if (!state.pendingDelete) return;
+    var id = state.pendingDelete;
+    try {
+      if (sb) {
+        var res = await sb.from("natural_ledger_records").delete().eq("id", id).eq("user_id", state.userId);
+        if (res.error) throw res.error;
+      } else {
+        state.records = state.records.filter(function (r) { return r.id !== id; });
+      }
+      $("sheetCancel").click();
+      if (state.editingId === id) clearEdit();
+      toast("已删除");
+      await loadRecords();
+    } catch (err) { toast("删除失败，请重试"); }
+  });
+
+  window.addEventListener("hashchange", function () {
+    var hash = (location.hash || "").replace(/^#/, "");
+    if (VIEW_NAMES.indexOf(hash) >= 0 && hash !== state.view) switchView(hash);
+  });
+
+  $("dateInput").value = todayStr();
+  $("timeInput").value = nowTime();
+  renderAdd();
+  renderAuthButton();
+  switchView(readView());
+  loadRecords();
 })();

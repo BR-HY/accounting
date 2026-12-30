@@ -1,168 +1,244 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>云朵账本 · 首页</title>
-    <meta
-      name="description"
-      content="云朵账本首页，提供 Supabase 真登录、云端同步和功能导航，可直接部署到 GitHub Pages。"
-    />
-    <link rel="stylesheet" href="./styles.css" />
-  </head>
-  <body data-page="home">
-    <div class="ambient ambient-left"></div>
-    <div class="ambient ambient-right"></div>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#e4f2fc">
+<title>云朵账本</title>
+<link rel="stylesheet" href="./styles.css" />
+</head>
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7.2 18h9.6a4.2 4.2 0 0 0 .3-8.38A6.2 6.2 0 0 0 5.2 8.7 4.65 4.65 0 0 0 7.2 18Z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19v-8.5Z"/><path d="M9.5 20.5v-6h5v6"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-week" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17M8 3.5v3M16 3.5v3"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M5 20V11M12 20V5M19 20v-7"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="m4 20 4.2-1 10.4-10.4a2 2 0 0 0-2.8-2.8L5.4 16.2 4 20Z"/><path d="m14.5 7.3 2.8 2.8"/></symbol>
+  <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m14.5 6-6 6 6 6"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9.5 6 6 6-6 6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9 7V5.2c0-.7.5-1.2 1.2-1.2h3.6c.7 0 1.2.5 1.2 1.2V7M6.5 7l.8 12c0 .8.6 1.5 1.5 1.5h6.4c.9 0 1.5-.7 1.5-1.5l.8-12"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h5.2l8.6 8.6a1.5 1.5 0 0 1 0 2.1l-4.6 4.6a1.5 1.5 0 0 1-2.1 0L4 10.7V5.5Z"/><circle cx="8.2" cy="8.2" r="1.2"/></symbol>
+  <symbol id="i-bowl" viewBox="0 0 24 24"><path d="M4 11h16a8 8 0 0 1-16 0Z"/><path d="M8 20h8M7 4.5c1 1.2 1 2.2 0 3.5M11.5 4v4M16 4.5c-1 1.2-1 2.2 0 3.5"/></symbol>
+  <symbol id="i-cup" viewBox="0 0 24 24"><path d="M6 8h10v8a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V8Z"/><path d="M16 10h2a2 2 0 0 1 0 4h-2M9 4v2M13 4v2"/></symbol>
+  <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M5 19c0-8 5-13 14-14 0 9-5 14-13 14"/><path d="M5 19c3-4 6-6 10-8"/></symbol>
+  <symbol id="i-car" viewBox="0 0 24 24"><path d="M5 14V11l2-5h10l2 5v3"/><rect x="4" y="14" width="16" height="4" rx="1"/><circle cx="7.5" cy="18.5" r="1.5"/><circle cx="16.5" cy="18.5" r="1.5"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 8h12l1 12H5L6 8Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></symbol>
+  <symbol id="i-house" viewBox="0 0 24 24"><path d="M4 11 12 5l8 6v8H4v-8Z"/><path d="M10 19v-5h4v5"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 17V6l10-2v11"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/></symbol>
+  <symbol id="i-cross" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="17" height="17" rx="4"/><path d="M12 8v8M8 12h8"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4H11v16H5.5A1.5 1.5 0 0 1 4 18.5v-13Z"/><path d="M13 4h5.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H13V4Z"/></symbol>
+  <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><path d="M16 6a2.5 2.5 0 0 1 0 5M17 14a4 4 0 0 1 3.5 4"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M10.5 18h3"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="13" rx="2.5"/><path d="M3.5 9.5h17M16 14h2"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path d="m11 3 1.8 4.9L17.7 9.7l-4.9 1.8L11 16.4l-1.8-4.9L4.3 9.7l4.9-1.8L11 3Z"/><path d="m18.5 15.5.6 1.9 1.9.6-1.9.6-.6 1.9-.6-1.9-1.9-.6 1.9-.6.6-1.9Z"/></symbol>
+</svg>
 
-    <main class="shell">
-      <header class="topbar card">
-        <a class="brand" href="./index.html">
-          <span class="brand-mark"></span>
-          <span>云朵账本</span>
-        </a>
-        <nav class="topnav">
-          <a href="./index.html" aria-current="page">首页</a>
-          <a href="./ledger.html">记账</a>
-          <a href="./weekly.html">周报</a>
-          <a href="./monthly.html">月报</a>
-        </nav>
-        <div class="topbar-user">
-          <span id="current-user-chip" class="user-chip">未登录</span>
-          <button id="sync-refresh-btn" class="ghost-btn" type="button">刷新数据</button>
-          <button id="sign-out-btn" class="ghost-btn hidden" type="button">退出登录</button>
-        </div>
-      </header>
+<div class="phone">
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark"><svg><use href="#i-cloud"/></svg></div>
+        <span class="brand-name">云朵账本</span>
+      </div>
+      <button class="auth-btn" id="authBtn" type="button" aria-label="登录或查看账号"><span>登录</span></button>
+    </header>
 
-      <section class="hero card">
-        <div class="hero-copy">
-          <p class="eyebrow">Pastel Blue / GitHub Pages</p>
-          <h2>一套能直接部署的记账网站，现在接上了 Supabase 真登录与云端同步。</h2>
-          <p class="hero-text">
-            前端仍然可以直接部署到 GitHub Pages，但登录和账本数据已经接到 Supabase。用户登录后会读取自己的云端账本，并可在不同设备间同步。
-          </p>
-          <div class="hero-tags">
-            <span>Supabase Auth</span>
-            <span>云端同步</span>
-            <span>周报独立页</span>
-            <span>月报独立页</span>
+    <main class="viewport" id="viewport">
+      <!-- 数据总览 -->
+      <section class="view" id="view-home" aria-label="数据总览">
+        <div class="balance-card">
+          <div class="balance-head">
+            <span class="eyebrow" id="homeBalanceLabel">本月结余</span>
+            <span class="month-pill num" id="homeMonthPill">12月</span>
           </div>
+          <div class="balance-amount num" id="homeBalance">¥0.00</div>
+          <div class="balance-sub" id="homeBalanceSub">本月共 0 笔记录</div>
+          <div class="balance-split">
+            <div class="split-item in">
+              <div class="label">收入</div>
+              <div class="value num" id="homeIncome">+¥0.00</div>
+            </div>
+            <div class="split-item out">
+              <div class="label">支出</div>
+              <div class="value num" id="homeExpense">−¥0.00</div>
+            </div>
+          </div>
+          <div class="mini-trend" id="homeTrend"></div>
+          <div class="mini-trend-label"><span>近 7 日收支</span></div>
         </div>
 
-        <aside class="hero-panel tone-info">
-          <p class="panel-title">当前版本说明</p>
-          <div class="portal-list">
-            <span class="portal-mini static">登录使用 Supabase Auth</span>
-            <span class="portal-mini static">账本存储在 Supabase Postgres</span>
-            <span class="portal-mini static">周报、月报分别单独展示分析</span>
-            <span class="portal-mini static">前端仍可直接部署到 GitHub Pages</span>
-          </div>
-        </aside>
+        <div class="section-row">
+          <span class="section-title">最近记录</span>
+          <span class="section-note" id="homeRecordCount">0 笔</span>
+        </div>
+        <div id="homeRecords"></div>
       </section>
 
-      <section class="auth-grid">
-        <article id="auth-panel" class="auth-card card">
-          <div class="section-head">
-            <div>
-              <p class="eyebrow">Auth</p>
-              <h3>登录 / 注册</h3>
-            </div>
-            <p class="section-note">注册、登录和账本数据都通过 Supabase 处理。</p>
+      <!-- 首页：记账 -->
+      <section class="view active" id="view-add" aria-label="记账">
+        <div class="quick-card">
+          <div class="quick-head">
+            <span class="quick-title">一句话速记</span>
+            <span class="quick-hint">说一句就能记</span>
           </div>
-
-          <form id="auth-form" class="auth-form">
-            <label class="field-wide">
-              <span>邮箱</span>
-              <input id="auth-email" type="email" placeholder="you@example.com" autocomplete="username" />
-            </label>
-            <label class="field-wide">
-              <span>密码</span>
-              <input id="auth-password" type="password" placeholder="至少 6 位" autocomplete="current-password" />
-            </label>
-            <div class="form-actions field-wide">
-              <button id="sign-in-btn" class="primary-btn" type="submit">登录</button>
-              <button id="sign-up-btn" class="ghost-btn" type="button">注册新账号</button>
-            </div>
-          </form>
-
-          <div id="auth-status" class="status-card status-idle">
-            提示：这是 Supabase 真登录版。部署后请先在 config.js 填入项目配置，并在 Supabase 里完成表和 RLS 初始化。
+          <textarea class="quick-textarea" id="quickInput" rows="2" placeholder="例如：昨天中午午饭花了32元"></textarea>
+          <div class="annotated" id="annotated" aria-label="识别结果标注"></div>
+          <div class="analyze-status" id="analyzeStatus" role="status" aria-live="polite"></div>
+          <div class="quick-actions">
+            <span class="quick-tip">自动识别金额、日期、分类和用途</span>
+            <button class="analyze-btn" id="analyzeBtn" type="button">
+              <svg><use href="#i-spark"/></svg><span>自动识别</span>
+            </button>
           </div>
-        </article>
-
-        <article class="sync-card card tone-blue">
-          <p class="eyebrow">Profile</p>
-          <h3 id="home-sync-title">未登录</h3>
-          <p id="home-sync-description" class="hero-text">
-            登录后，你可以进入记账页管理账目，再分别去周报页和月报页查看分析；同一账号可跨设备同步。
-          </p>
-          <div class="sync-metrics">
-            <div>
-              <span>当前账号</span>
-              <strong id="home-current-user">未连接</strong>
-            </div>
-            <div>
-              <span>账本状态</span>
-              <strong id="home-sync-state">待登录</strong>
-            </div>
-          </div>
-        </article>
-      </section>
-
-      <section id="guest-panel" class="guest-panel card tone-lavender">
-        <div class="section-head">
-          <div>
-            <p class="eyebrow">Guide</p>
-            <h3>先登录，再开始使用完整功能</h3>
-          </div>
-          <p class="section-note">完成配置并登录后，其他页面会自动读取你的云端账本。</p>
         </div>
-        <p class="hero-text">
-          这套站点的前端可以直接部署到 GitHub Pages，但登录与账本存储依赖 Supabase。完成配置后，不同设备登录同一账号会看到同一份数据。
-        </p>
+
+        <div class="edit-bar" id="editBar" style="display:none">
+          <span>正在修改已有记录</span>
+          <button id="cancelEditBtn" type="button">取消编辑</button>
+        </div>
+        <div class="tune-divider">识别结果 · 可手动微调</div>
+        <div class="segment" role="tablist" aria-label="收支类型">
+          <button type="button" data-type="expense" class="active" role="tab" aria-selected="true">支出</button>
+          <button type="button" data-type="income" role="tab" aria-selected="false">收入</button>
+        </div>
+        <div class="amount-box">
+          <div class="amount-label" id="amountLabel">支出金额</div>
+          <div class="amount-field">
+            <span class="sym">¥</span>
+            <input id="amountInput" type="text" inputmode="decimal" placeholder="0.00" autocomplete="off" aria-label="金额">
+          </div>
+          <div class="quick-amounts" id="quickAmounts">
+            <button type="button" data-v="10">+10</button>
+            <button type="button" data-v="20">+20</button>
+            <button type="button" data-v="50">+50</button>
+            <button type="button" data-v="100">+100</button>
+          </div>
+        </div>
+
+        <span class="form-label">账户</span>
+        <div class="chip-row" id="accountRow"></div>
+
+        <span class="form-label">日期与时间</span>
+        <div class="field-row">
+          <label class="field"><span>日期</span><input type="date" id="dateInput"></label>
+          <label class="field"><span>时间</span><input type="time" id="timeInput"></label>
+        </div>
+
+        <label class="form-label" for="purposeInput">用途</label>
+        <input class="note-field" id="purposeInput" type="text" placeholder="买了什么 / 什么收入" maxlength="40">
+        <label class="form-label" for="noteInput">备注（可选）</label>
+        <input class="note-field" id="noteInput" type="text" placeholder="补充一句" maxlength="80">
+
+        <span class="form-label">分类</span>
+        <div class="cat-grid" id="catGrid"></div>
+        <div style="height:var(--space-4)"></div>
       </section>
 
-      <section id="app-shell" class="app-shell hidden">
-        <section class="stats-grid">
-          <article class="stat-card card tone-blue">
-            <p>当前结余</p>
-            <strong id="balance-total">¥0.00</strong>
-          </article>
-          <article class="stat-card card tone-yellow">
-            <p>本月支出</p>
-            <strong id="monthly-expense">¥0.00</strong>
-          </article>
-          <article class="stat-card card tone-green">
-            <p>本月收入</p>
-            <strong id="monthly-income">¥0.00</strong>
-          </article>
-          <article class="stat-card card tone-lavender">
-            <p>总记录数</p>
-            <strong id="record-count">0</strong>
-          </article>
-        </section>
+      <!-- 周报 -->
+      <section class="view" id="view-weekly" aria-label="周报">
+        <div class="period-nav">
+          <button class="period-btn" id="weekPrev" type="button" aria-label="上一周"><svg><use href="#i-chev-l"/></svg></button>
+          <span class="period-label num" id="weekLabel">本周</span>
+          <button class="period-btn" id="weekNext" type="button" aria-label="下一周"><svg><use href="#i-chev-r"/></svg></button>
+        </div>
+        <div class="summary-grid">
+          <div class="summary-cell out"><div class="label">本周支出</div><div class="value num" id="weekExpense">−¥0.00</div></div>
+          <div class="summary-cell in"><div class="label">本周收入</div><div class="value num" id="weekIncome">+¥0.00</div></div>
+          <div class="summary-cell balance"><div class="label">周结余</div><div class="value num" id="weekBalance">¥0.00</div></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-title">每日收支</span><span class="panel-note" id="weekDailyNote">日均支出 ¥0.00</span></div>
+          <div class="chart" id="weekChart"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-title">支出分类</span><span class="panel-note">按金额</span></div>
+          <div class="rank-list" id="weekRank"></div>
+        </div>
+      </section>
 
-        <section class="portal-list home-portal-grid">
-          <article class="portal-mini">
-            <strong>记账页</strong>
-            <p class="muted">负责新增、编辑、筛选、导出和备份账目。</p>
-            <a class="primary-btn" href="./ledger.html">进入记账页</a>
-          </article>
-          <article class="portal-mini">
-            <strong>周报页</strong>
-            <p class="muted">单独看一周的收支节奏、每日波动和支出分类。</p>
-            <a class="primary-btn" href="./weekly.html">进入周报页</a>
-          </article>
-          <article class="portal-mini">
-            <strong>月报页</strong>
-            <p class="muted">单独看月度结构、周度拆解、每日流水和趋势。</p>
-            <a class="primary-btn" href="./monthly.html">进入月报页</a>
-          </article>
-        </section>
+      <!-- 月报 -->
+      <section class="view" id="view-monthly" aria-label="月报">
+        <div class="period-nav">
+          <button class="period-btn" id="monthPrev" type="button" aria-label="上一月"><svg><use href="#i-chev-l"/></svg></button>
+          <span class="period-label num" id="monthLabel">本月</span>
+          <button class="period-btn" id="monthNext" type="button" aria-label="下一月"><svg><use href="#i-chev-r"/></svg></button>
+        </div>
+        <div class="summary-grid">
+          <div class="summary-cell out"><div class="label">本月支出</div><div class="value num" id="monthExpense">−¥0.00</div></div>
+          <div class="summary-cell in"><div class="label">本月收入</div><div class="value num" id="monthIncome">+¥0.00</div></div>
+          <div class="summary-cell balance"><div class="label">月结余</div><div class="value num" id="monthBalance">¥0.00</div></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-title">按周走势</span><span class="panel-note" id="monthWeekNote">共 0 笔</span></div>
+          <div class="chart" id="monthChart"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><span class="panel-title">支出排行</span><span class="panel-note">按金额</span></div>
+          <div class="rank-list" id="monthRank"></div>
+        </div>
       </section>
     </main>
 
-    <script src="./config.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="./app.js"></script>
-  </body>
+    <div class="save-bar" id="saveBar">
+      <button class="save-btn" id="saveBtn" type="button">保存这一笔</button>
+    </div>
+
+    <nav class="tabbar" aria-label="主导航">
+      <button class="tab active" data-view="add" type="button"><svg><use href="#i-pen"/></svg><span>记账</span></button>
+      <button class="tab" data-view="home" type="button"><svg><use href="#i-wallet"/></svg><span>总览</span></button>
+      <button class="tab" data-view="weekly" type="button"><svg><use href="#i-week"/></svg><span>周报</span></button>
+      <button class="tab" data-view="monthly" type="button"><svg><use href="#i-chart"/></svg><span>月报</span></button>
+    </nav>
+
+    <div class="sheet-mask" id="sheetMask">
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="记录操作">
+        <div class="sheet-title" id="sheetTitle">记录详情</div>
+        <div class="sheet-desc" id="sheetDesc"></div>
+        <div class="sheet-actions">
+          <button class="btn-quiet" id="sheetCancel" type="button">取消</button>
+          <button class="btn-primary" id="sheetEdit" type="button">编辑这笔</button>
+          <button class="btn-danger" id="sheetDelete" type="button">删除这笔</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="sheet-mask" id="authMask">
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="登录与账号">
+        <div class="sheet-title" id="authSheetTitle">登录云朵账本</div>
+        <div class="sheet-desc" id="authSheetDesc">登录后可同步你的云端账本。</div>
+        <div id="authLoginBlock">
+          <div class="auth-fields">
+            <input class="auth-input" id="loginEmail" type="email" placeholder="邮箱" autocomplete="username">
+            <input class="auth-input" id="loginPassword" type="password" placeholder="密码（至少 6 位）" autocomplete="current-password">
+          </div>
+          <div class="auth-error" id="authError"></div>
+          <div class="sheet-actions">
+            <button class="btn-primary" id="authSubmit" type="button">登录</button>
+          </div>
+          <button class="auth-switch" id="authSwitch" type="button">还没有账号？注册新账号</button>
+        </div>
+        <div id="authAccountBlock" style="display:none">
+          <div class="account-meta" id="accountMeta"></div>
+          <div class="data-tools">
+            <button class="data-tool" id="syncRefreshBtn" type="button">刷新数据</button>
+            <button class="data-tool" id="exportCsvBtn" type="button">导出 CSV</button>
+            <button class="data-tool" id="exportJsonBtn" type="button">JSON 备份</button>
+            <button class="data-tool" id="importJsonBtn" type="button">导入备份</button>
+          </div>
+          <input type="file" id="importFile" accept="application/json,.json" hidden>
+          <div class="sheet-actions">
+            <button class="btn-quiet" id="authCloseBtn" type="button">关闭</button>
+            <button class="btn-danger" id="authLogoutBtn" type="button">退出登录</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+</div>
+
+<script src="./config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="./app.js"></script>
+</body>
 </html>
